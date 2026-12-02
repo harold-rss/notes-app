@@ -195,20 +195,42 @@ function filtered() {
   return { list: out, terms };
 }
 
-function renderChips() {
+// Folder picker for the list: one button showing the current folder; tap opens a list.
+function folderOptions() {
   const live = [...state.notes.values()].filter((n) => !n.deleted && inSpace(n));
   const count = (fn) => live.filter(fn).length;
   const names = state.folders.filter((f) => state.space === 'all' || (f.space || 'personal') === state.space).map((f) => f.name);
   for (const n of live) if (n.folder && !names.includes(n.folder)) names.push(n.folder);
-  const chip = (key, label, n, color) => `<button class="chip ${state.filter === key ? 'active' : ''}" data-key="${esc(key)}">${color ? `<span class="dot" style="background:${color}"></span>` : ''}${isWork(key) && state.space !== 'work' ? BRIEFCASE : ''}${esc(label)}${n !== undefined ? ` <span class="n">${n}</span>` : ''}</button>`;
-  $('#chips').innerHTML = [
-    chip('all', 'All', live.length),
-    chip('fav', '★ Favourites', count((n) => n.favourite)),
-    ...names.map((name) => chip(name, name, count((n) => n.folder === name), folderColor(name))),
-    state.space !== 'work' ? chip('unfiled', 'Unfiled', count((n) => !n.folder)) : '',
-    '<button class="chip" data-key="__new">+ Folder</button>',
-  ].join('');
+  return [
+    { key: 'all', label: state.space === 'all' ? 'All notes' : `All ${state.space}`, n: live.length, color: 'var(--accent)' },
+    { key: 'fav', label: '★ Favourites', n: count((n) => n.favourite), color: '#f2c94c' },
+    ...names.map((name) => ({ key: name, label: name, n: count((n) => n.folder === name), color: folderColor(name), work: isWork(name) })),
+    ...(state.space !== 'work' ? [{ key: 'unfiled', label: 'Unfiled', n: count((n) => !n.folder), color: 'var(--faint)' }] : []),
+  ];
+}
+
+function renderChips() {
+  const opts = folderOptions();
+  if (!opts.some((o) => o.key === state.filter)) state.filter = 'all';
+  const cur = opts.find((o) => o.key === state.filter);
+  $('#chips').innerHTML = `<button id="folder-select" class="folder-select">
+    <span class="dot" style="background:${cur.color}"></span>${cur.work && state.space !== 'work' ? BRIEFCASE : ''}<span class="name">${esc(cur.label)}</span>
+    <span class="n">${cur.n}</span><svg viewBox="0 0 24 24" class="caret"><path d="M7 10l5 5 5-5"/></svg></button>`;
   document.querySelectorAll('#spaces button').forEach((b) => b.classList.toggle('active', b.dataset.space === state.space));
+}
+
+function openFolderSelect() {
+  const opts = folderOptions();
+  const row = (o) => `<button class="sheet-item ${state.filter === o.key ? 'selected' : ''}" data-act="${esc(o.key)}"><span class="dot" style="background:${o.color}"></span>${o.work && state.space !== 'work' ? BRIEFCASE : ''}<span class="grow">${esc(o.label)}</span><span class="count">${o.n}</span></button>`;
+  const fixed = opts.filter((o) => ['all', 'fav'].includes(o.key));
+  const folders = opts.filter((o) => !['all', 'fav'].includes(o.key));
+  openSheet(`${fixed.map(row).join('')}<h4>Folders</h4>${folders.map(row).join('')}
+    <button class="sheet-item" data-act="__new"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New folder</button>`, (act) => {
+    if (act === '__new') { afterClose = () => folderEditor(null, (name) => { state.filter = name; }); return; }
+    state.filter = act;
+    renderList();
+    window.scrollTo({ top: 0 });
+  });
 }
 
 function renderList() {
@@ -831,14 +853,7 @@ function setupList() {
     t = setTimeout(() => { state.query = search.value.trim(); renderList(); }, 120);
   });
   $('#search-clear').addEventListener('click', () => { search.value = ''; state.query = ''; $('#search-clear').classList.add('hidden'); renderList(); search.focus(); });
-  $('#chips').addEventListener('click', (e) => {
-    const b = e.target.closest('.chip');
-    if (!b) return;
-    if (b.dataset.key === '__new') { folderEditor(null, (name) => { state.filter = name; }); return; }
-    state.filter = b.dataset.key;
-    renderList();
-    window.scrollTo({ top: 0 });
-  });
+  $('#chips').addEventListener('click', (e) => { if (e.target.closest('#folder-select')) openFolderSelect(); });
   $('#spaces').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;

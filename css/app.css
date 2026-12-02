@@ -69,8 +69,7 @@ a { color: var(--accent); }
 .search-icon { position: absolute; left: 16px; top: 12px; color: var(--muted); }
 #search-clear { position: absolute; right: 7px; top: 7px; }
 
-.chips { display: flex; gap: 8px; overflow-x: auto; padding: 8px 16px; scrollbar-width: none; }
-.chips::-webkit-scrollbar { display: none; }
+.chips { flex: 1; min-width: 0; }
 .chip {
   flex: none; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px;
   border-radius: 17px; background: var(--surface); color: var(--muted); font-size: 14px; white-space: nowrap;
@@ -80,7 +79,7 @@ a { color: var(--accent); }
 .chip.active { background: var(--accent); color: var(--accent-ink); }
 .chip.active .n { color: var(--accent-ink); opacity: .7; }
 
-.list-tools { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 20px; font-size: 13px; min-height: 34px; }
+.list-tools { display: flex; align-items: center; gap: 8px; padding: 8px 8px 6px 16px; font-size: 13px; min-height: 34px; }
 
 .note-list { padding: 2px 16px calc(110px + var(--safe-bottom)); display: flex; flex-direction: column; gap: 10px; }
 .card-wrap { position: relative; border-radius: var(--radius); overflow: hidden; }
@@ -233,3 +232,12 @@ svg.bc { width: 14px; height: 14px; flex: none; vertical-align: -2px; margin-rig
 .space-pick { margin: 0 22px 12px; background: var(--bg); }
 .sheet h4.work-h { display: flex; align-items: center; margin-top: 14px; }
 .chip svg.bc { margin-right: -2px; }
+
+/* ---------- folder dropdown ---------- */
+.folder-select { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; height: 38px; padding: 0 10px 0 14px; border-radius: 19px; background: var(--surface); font-size: 15px; }
+.folder-select .dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.folder-select .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.folder-select .n { color: var(--faint); font-size: 13px; }
+.folder-select .caret { width: 18px; height: 18px; color: var(--muted); flex: none; }
+.sheet-item .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-item .count { color: var(--faint); font-size: 13px; }
