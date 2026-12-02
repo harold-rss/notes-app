@@ -224,3 +224,12 @@ a { color: var(--accent); }
   box-shadow: 0 6px 20px rgba(0,0,0,.4); font-size: 14.5px;
 }
 .snackbar span { flex: 1; }
+
+/* ---------- Personal / Work spaces ---------- */
+svg.bc { width: 14px; height: 14px; flex: none; vertical-align: -2px; margin-right: 4px; color: #f0a56b; }
+.spaces, .space-pick { display: flex; gap: 4px; margin: 6px 16px 2px; padding: 4px; background: var(--surface); border-radius: 14px; }
+.spaces button, .space-pick button { flex: 1; height: 34px; border-radius: 10px; color: var(--muted); font-size: 14px; display: inline-flex; align-items: center; justify-content: center; }
+.spaces button.active, .space-pick button.active { background: var(--surface-3); color: var(--text); font-weight: 600; }
+.space-pick { margin: 0 22px 12px; background: var(--bg); }
+.sheet h4.work-h { display: flex; align-items: center; margin-top: 14px; }
+.chip svg.bc { margin-right: -2px; }

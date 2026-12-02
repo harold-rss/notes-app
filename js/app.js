@@ -20,6 +20,7 @@ const state = {
   filter: 'all',         // 'all' | 'fav' | 'unfiled' | folder name
   query: '',
   sort: localStorage.getItem('sort') || 'updated',
+  space: localStorage.getItem('space') || 'all', // 'all' | 'personal' | 'work'
   current: null,         // note being viewed/edited
   editing: false,
   shown: 0,
@@ -54,6 +55,22 @@ async function loadAll() {
   const all = await db.all('notes');
   state.notes = new Map(all.map((n) => [n.id, n]));
   state.folders = (await db.meta.get('folders')) || [];
+}
+
+const BRIEFCASE = '<svg class="bc" viewBox="0 0 24 24" aria-label="Work"><rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5M3.5 13h17"/></svg>';
+const isWork = (name) => !!name && state.folders.find((f) => f.name === name)?.space === 'work';
+const noteSpace = (n) => (isWork(n.folder) ? 'work' : 'personal');
+const inSpace = (n) => state.space === 'all' || noteSpace(n) === state.space;
+
+// Notes made in the Work space without a folder go to a "Work" folder.
+async function ensureWorkFolder() {
+  let f = state.folders.find((x) => x.space === 'work' && x.name === 'Work');
+  if (!f) {
+    f = { name: 'Work', color: '#e07a3a', space: 'work' };
+    state.folders.push(f);
+    await saveFolders();
+  }
+  return f.name;
 }
 
 function folderColor(name) {
@@ -163,7 +180,7 @@ function filtered() {
   const terms = fold(state.query).split(/\s+/).filter(Boolean);
   const out = [];
   for (const n of state.notes.values()) {
-    if (n.deleted) continue;
+    if (n.deleted || !inSpace(n)) continue;
     if (state.filter === 'fav' && !n.favourite) continue;
     if (state.filter === 'unfiled' && n.folder) continue;
     if (!['all', 'fav', 'unfiled'].includes(state.filter) && n.folder !== state.filter) continue;
@@ -179,18 +196,19 @@ function filtered() {
 }
 
 function renderChips() {
-  const live = [...state.notes.values()].filter((n) => !n.deleted);
+  const live = [...state.notes.values()].filter((n) => !n.deleted && inSpace(n));
   const count = (fn) => live.filter(fn).length;
-  const names = [...state.folders.map((f) => f.name)];
+  const names = state.folders.filter((f) => state.space === 'all' || (f.space || 'personal') === state.space).map((f) => f.name);
   for (const n of live) if (n.folder && !names.includes(n.folder)) names.push(n.folder);
-  const chip = (key, label, n, color) => `<button class="chip ${state.filter === key ? 'active' : ''}" data-key="${esc(key)}">${color ? `<span class="dot" style="background:${color}"></span>` : ''}${esc(label)}${n !== undefined ? ` <span class="n">${n}</span>` : ''}</button>`;
+  const chip = (key, label, n, color) => `<button class="chip ${state.filter === key ? 'active' : ''}" data-key="${esc(key)}">${color ? `<span class="dot" style="background:${color}"></span>` : ''}${isWork(key) && state.space !== 'work' ? BRIEFCASE : ''}${esc(label)}${n !== undefined ? ` <span class="n">${n}</span>` : ''}</button>`;
   $('#chips').innerHTML = [
     chip('all', 'All', live.length),
     chip('fav', '★ Favourites', count((n) => n.favourite)),
     ...names.map((name) => chip(name, name, count((n) => n.folder === name), folderColor(name))),
-    chip('unfiled', 'Unfiled', count((n) => !n.folder)),
+    state.space !== 'work' ? chip('unfiled', 'Unfiled', count((n) => !n.folder)) : '',
     '<button class="chip" data-key="__new">+ Folder</button>',
   ].join('');
+  document.querySelectorAll('#spaces button').forEach((b) => b.classList.toggle('active', b.dataset.space === state.space));
 }
 
 function renderList() {
@@ -199,7 +217,7 @@ function renderList() {
   state.list = list;
   state.terms = terms;
   state.shown = 0;
-  const heading = state.filter === 'all' ? 'Notes' : state.filter === 'fav' ? 'Favourites' : state.filter === 'unfiled' ? 'Unfiled' : state.filter;
+  const heading = state.filter === 'all' ? { all: 'Notes', personal: 'Personal', work: 'Work' }[state.space] : state.filter === 'fav' ? 'Favourites' : state.filter === 'unfiled' ? 'Unfiled' : state.filter;
   $('#list-heading').textContent = heading;
   $('#list-count').textContent = `${list.length} note${list.length === 1 ? '' : 's'}`;
   $('#result-info').textContent = state.query ? `Found ${list.length}` : '';
@@ -259,7 +277,7 @@ function cardHtml(n, terms) {
   const hl = (s) => markText(esc(s), terms);
   const snip = snippet(n, terms);
   const meta = [`<span>${date}</span>`];
-  if (n.folder && state.filter !== n.folder) meta.push(`<span class="fname">${esc(n.folder)}</span>`);
+  if (n.folder && state.filter !== n.folder) meta.push(`<span class="fname">${isWork(n.folder) ? BRIEFCASE : ''}${esc(n.folder)}</span>`);
   if (!snip && preview && (n.title || '').trim()) meta.push(`<span>${esc(preview)}</span>`);
   return `<div class="card-wrap" data-id="${esc(n.id)}">
     <div class="swipe-bg"><span class="l">${n.favourite ? 'Unfavourite' : 'Favourite'}</span><span class="r">Delete</span></div>
@@ -367,7 +385,7 @@ function renderFolderChip() {
   const n = state.current;
   const chip = $('#folder-chip');
   chip.querySelector('.dot').style.background = n.folder ? folderColor(n.folder) : 'var(--faint)';
-  chip.querySelector('.name').textContent = n.folder || 'No folder';
+  chip.querySelector('.name').innerHTML = (isWork(n.folder) ? BRIEFCASE : '') + esc(n.folder || 'No folder');
 }
 
 function renderView() {
@@ -633,8 +651,11 @@ async function saveFolders() {
 }
 
 function pickFolder(n) {
-  const items = [{ name: '', color: 'var(--faint)', label: 'No folder' }, ...state.folders.map((f) => ({ ...f, label: f.name }))];
-  openSheet(`<h4>Move to folder</h4>${items.map((f) => `<button class="sheet-item ${n.folder === f.name ? 'selected' : ''}" data-act="${esc(f.name)}"><span class="dot" style="background:${f.color}"></span>${esc(f.label)}</button>`).join('')}
+  const item = (f) => `<button class="sheet-item ${n.folder === f.name ? 'selected' : ''}" data-act="${esc(f.name)}"><span class="dot" style="background:${f.color}"></span>${esc(f.label || f.name)}</button>`;
+  const personal = state.folders.filter((f) => f.space !== 'work');
+  const work = state.folders.filter((f) => f.space === 'work');
+  openSheet(`<h4>Personal</h4>${item({ name: '', color: 'var(--faint)', label: 'No folder' })}${personal.map(item).join('')}
+    ${work.length ? `<h4 class="work-h">${BRIEFCASE}Work</h4>${work.map(item).join('')}` : ''}
     <button class="sheet-item" data-act="__new"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New folder</button>`, async (act) => {
     if (act === '__new') { afterClose = () => folderEditor(null, (name) => { n.folder = name; saveNote(n, { touch: false }); renderFolderChip(); }); return; }
     n.folder = act;
@@ -645,10 +666,12 @@ function pickFolder(n) {
 
 // Create (folder = null) or edit a folder: name, colour, delete.
 function folderEditor(folder, onCreated) {
-  let color = folder?.color || PALETTE[state.folders.length % PALETTE.length];
+  let color = folder?.color || (state.space === 'work' ? '#e07a3a' : PALETTE[state.folders.length % PALETTE.length]);
+  let space = folder?.space || (state.space === 'work' ? 'work' : 'personal');
   openSheet(`<h4>${folder ? 'Edit folder' : 'New folder'}</h4>
     <input class="sheet-input" id="folder-name" value="${esc(folder?.name || '')}" placeholder="Folder name" maxlength="40">
     <div class="colors">${PALETTE.map((c) => `<button data-color="${c}" style="background:${c}" class="${c === color ? 'active' : ''}"></button>`).join('')}</div>
+    <div class="space-pick"><button data-space="personal" class="${space === 'personal' ? 'active' : ''}">Personal</button><button data-space="work" class="${space === 'work' ? 'active' : ''}">${BRIEFCASE}Work</button></div>
     <div class="sheet-actions">${folder ? '<button class="text-btn" data-act="delete" style="color:var(--danger)">Delete folder</button><span class="spacer"></span>' : ''}<button class="done-btn" data-act="save">${folder ? 'Save' : 'Create'}</button></div>`,
   async (act) => {
     const name = $('#folder-name').value.trim().replace(/[\r\n]/g, ' ');
@@ -667,8 +690,9 @@ function folderEditor(folder, onCreated) {
         }
         folder.name = name;
         folder.color = color;
+        folder.space = space;
       } else {
-        if (!state.folders.some((f) => f.name === name)) state.folders.push({ name, color });
+        if (!state.folders.some((f) => f.name === name)) state.folders.push({ name, color, space });
         onCreated?.(name);
       }
     }
@@ -681,6 +705,12 @@ function folderEditor(folder, onCreated) {
       if (!b) return;
       color = b.dataset.color;
       sheet.querySelectorAll('.colors button').forEach((x) => x.classList.toggle('active', x === b));
+    });
+    sheet.querySelector('.space-pick').addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      space = b.dataset.space;
+      sheet.querySelectorAll('.space-pick button').forEach((x) => x.classList.toggle('active', x === b));
     });
     if (!folder) setTimeout(() => $('#folder-name').focus(), 100);
   });
@@ -746,7 +776,7 @@ async function renderSettings() {
   $('#repo-input').value = cfg.repo;
   $('#connect-btn').textContent = cfg.token ? 'Save and sync' : 'Connect and download notes';
   const live = [...state.notes.values()].filter((n) => !n.deleted);
-  $('#folder-admin').innerHTML = state.folders.map((f, i) => `<button class="folder-row" data-i="${i}"><span class="dot" style="background:${f.color}"></span><span class="name">${esc(f.name)}</span><span class="n">${live.filter((n) => n.folder === f.name).length}</span></button>`).join('') || '<div class="muted">No folders yet.</div>';
+  $('#folder-admin').innerHTML = state.folders.map((f, i) => `<button class="folder-row" data-i="${i}"><span class="dot" style="background:${f.color}"></span><span class="name">${f.space === 'work' ? BRIEFCASE : ''}${esc(f.name)}</span><span class="n">${live.filter((n) => n.folder === f.name).length}</span></button>`).join('') || '<div class="muted">No folders yet.</div>';
   const waiting = [...state.notes.values()].filter((n) => n.dirty || n.deleted).length;
   const last = await db.meta.get('lastSync');
   $('#device-info').innerHTML = `${live.length} notes on this device · ${waiting} waiting to sync<br>Last sync: ${last ? longDate(nowIso(new Date(last))) : 'never'}`;
@@ -809,6 +839,17 @@ function setupList() {
     renderList();
     window.scrollTo({ top: 0 });
   });
+  $('#spaces').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    state.space = b.dataset.space;
+    localStorage.setItem('space', state.space);
+    const f = state.folders.find((x) => x.name === state.filter);
+    if (f && state.space !== 'all' && (f.space || 'personal') !== state.space) state.filter = 'all';
+    if (state.space === 'work' && state.filter === 'unfiled') state.filter = 'all';
+    renderList();
+    window.scrollTo({ top: 0 });
+  });
   $('#sort-btn').addEventListener('click', () => {
     state.sort = state.sort === 'updated' ? 'created' : 'updated';
     localStorage.setItem('sort', state.sort);
@@ -821,7 +862,8 @@ function setupList() {
   $('#fab').addEventListener('click', async () => {
     const now = nowIso();
     const isFolder = !['all', 'fav', 'unfiled'].includes(state.filter);
-    const n = { id: newId(), title: '', body: '', folder: isFolder ? state.filter : '', created: now, updated: now,
+    const folder = isFolder ? state.filter : state.space === 'work' ? await ensureWorkFolder() : '';
+    const n = { id: newId(), title: '', body: '', folder, created: now, updated: now,
       favourite: state.filter === 'fav', source: 'app', date_approx: false, path: null, sha: null, dirty: true, deleted: false, rev: 1 };
     state.notes.set(n.id, n);
     await db.put('notes', n);
