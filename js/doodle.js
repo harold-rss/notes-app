@@ -7,9 +7,23 @@
 // Ink is drawn on its own transparent layer, so the eraser removes ink and the paper
 // underneath stays uniform.
 
-const COLORS = ['#eeede8', '#4cc3b5', '#f2c94c', '#e2705f', '#a98be8', '#6fcf6f'];
+const COLORS = ['#eeede8', '#4cc3b5', '#5b9cf5', '#6fcf6f', '#f2c94c', '#ff8a3d', '#e2705f', '#a98be8'];
 const REF = 360;        // stroke sizes are in px for a 360px-wide square, scaled from there
 const EXPORT = 1080;    // exported image is 1080 x 1080
+
+// Shortest distance from (x, y) to a stroke's polyline (all in square fractions).
+function distToStroke(pts, x, y) {
+  let best = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const [ax, ay] = pts[i];
+    const [bx, by] = pts[Math.min(i + 1, pts.length - 1)];
+    const dx = bx - ax, dy = by - ay;
+    const len = dx * dx + dy * dy;
+    const t = len ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len)) : 0;
+    best = Math.min(best, Math.hypot(x - (ax + t * dx), y - (ay + t * dy)));
+  }
+  return best;
+}
 
 // Paper tile: flat paper colour with a barely visible fine grain (matt, no blotches).
 let tile = null;
@@ -77,36 +91,61 @@ export class Doodle {
     this.canvas = canvas;
     this.wrap = canvas.parentElement;
     this.strokes = [];
+    this.history = []; // undo steps: {add: stroke} or {removed: [{stroke, index}]}
     this.current = null;
     this.color = COLORS[0];
     this.size = 5;
-    this.eraser = false;
+    this.mode = 'pen'; // 'pen' | 'rub' (rubber) | 'line' (erase whole lines)
 
-    colorBox.innerHTML = COLORS.map((c, i) => `<button data-color="${c}" style="background:${c}" class="${i ? '' : 'active'}" aria-label="Colour ${i + 1}"></button>`).join('');
+    const $ = (sel) => document.querySelector(sel);
+    const popSize = $('#doodle-pop-size');
+    const popErase = $('#doodle-pop-erase');
+    const sizeBtn = $('#doodle-size-btn');
+    const eraseBtn = $('#doodle-erase-btn');
+    const closePops = () => { popSize.classList.add('hidden'); popErase.classList.add('hidden'); };
+    const toggle = (pop) => { const open = pop.classList.contains('hidden'); closePops(); pop.classList.toggle('hidden', !open); };
+    this.closePops = closePops;
+
+    // Show which tool is active on the two toolbar buttons and in the colour row.
+    const showMode = () => {
+      sizeBtn.classList.toggle('active', this.mode === 'pen');
+      eraseBtn.classList.toggle('active', this.mode !== 'pen');
+      colorBox.querySelectorAll('button').forEach((x) => x.classList.toggle('active', this.mode === 'pen' && x.dataset.color === this.color));
+      const d = Math.min(16, this.size + 2);
+      sizeBtn.querySelector('.dot').style.cssText = `width:${d}px;height:${d}px;background:${this.color}`;
+      eraseBtn.innerHTML = popErase.querySelector(`[data-erase="${this.mode === 'line' ? 'line' : 'rub'}"] svg`).outerHTML;
+      popErase.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.erase === this.mode));
+      popSize.querySelectorAll('button').forEach((x) => x.classList.toggle('active', Number(x.dataset.size) === this.size));
+    };
+    this.showMode = showMode;
+
+    colorBox.innerHTML = COLORS.map((c, i) => `<button data-color="${c}" style="background:${c}" aria-label="Colour ${i + 1}"></button>`).join('');
     colorBox.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b) return;
       this.color = b.dataset.color;
-      this.eraser = false;
-      colorBox.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
-      sizeBox.querySelector('.eraser').classList.remove('active');
-      if (!sizeBox.querySelector('.active')) sizeBox.querySelector('[data-size="5"]').classList.add('active');
+      this.mode = 'pen';
+      closePops();
+      showMode();
     });
-    sizeBox.addEventListener('click', (e) => {
+    sizeBtn.addEventListener('click', () => toggle(popSize));
+    eraseBtn.addEventListener('click', () => toggle(popErase));
+    popSize.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b) return;
-      if (b.dataset.size === 'eraser') {
-        this.eraser = true;
-        colorBox.querySelectorAll('button').forEach((x) => x.classList.remove('active'));
-      } else {
-        this.size = Number(b.dataset.size);
-        if (this.eraser) {
-          this.eraser = false;
-          colorBox.querySelector(`[data-color="${this.color}"]`)?.classList.add('active');
-        }
-      }
-      sizeBox.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+      this.size = Number(b.dataset.size);
+      this.mode = 'pen';
+      closePops();
+      showMode();
     });
+    popErase.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      this.mode = b.dataset.erase;
+      closePops();
+      showMode();
+    });
+    showMode();
 
     canvas.addEventListener('pointerdown', (e) => this.start(e));
     canvas.addEventListener('pointermove', (e) => this.move(e));
@@ -131,7 +170,9 @@ export class Doodle {
   // Call when the doodle screen opens.
   reset() {
     this.strokes = [];
+    this.history = [];
     this.current = null;
+    this.closePops();
     this.fit();
   }
 
@@ -143,23 +184,67 @@ export class Doodle {
 
   start(e) {
     e.preventDefault();
+    this.closePops();
     this.canvas.setPointerCapture(e.pointerId);
-    this.current = { erase: this.eraser, color: this.color, size: this.eraser ? 22 : this.size, pts: [this.point(e)] };
+    if (this.mode === 'line') {
+      this.current = { removing: [] }; // one undo step for everything wiped in this swipe
+      this.history.push({ removed: this.current.removing });
+      this.eraseLinesAt(this.point(e));
+      return;
+    }
+    this.current = { erase: this.mode === 'rub', color: this.color, size: this.mode === 'rub' ? 22 : this.size, pts: [this.point(e)] };
     this.strokes.push(this.current);
+    this.history.push({ add: this.current });
     this.redraw();
   }
 
   move(e) {
     if (!this.current) return;
     const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    if (this.current.removing) { for (const ev of events) this.eraseLinesAt(this.point(ev)); return; }
     for (const ev of events) this.current.pts.push(this.point(ev));
     this.redraw();
   }
 
-  end() { this.current = null; }
+  end() {
+    if (this.current?.removing && !this.current.removing.length) this.history.pop(); // touched nothing
+    this.current = null;
+  }
 
-  undo() { this.strokes.pop(); this.redraw(); }
-  clear() { this.strokes = []; this.redraw(); }
+  // Whole-line eraser: remove every drawn line the finger touches (rubber marks are left alone).
+  eraseLinesAt([x, y]) {
+    const r = this.canvas.getBoundingClientRect();
+    const reach = 10 / r.width; // finger tolerance: 10px on screen
+    let hit = false;
+    for (let i = this.strokes.length - 1; i >= 0; i--) {
+      const s = this.strokes[i];
+      if (s.erase) continue;
+      const half = (s.size / REF) / 2;
+      if (distToStroke(s.pts, x, y) <= half + reach) {
+        this.current.removing.push({ stroke: s, index: i });
+        this.strokes.splice(i, 1);
+        hit = true;
+      }
+    }
+    if (hit) this.redraw();
+  }
+
+  undo() {
+    const step = this.history.pop();
+    if (!step) return;
+    if (step.add) this.strokes.splice(this.strokes.lastIndexOf(step.add), 1);
+    // Put erased lines back in their original places (reverse order of removal).
+    if (step.removed) for (const { stroke, index } of [...step.removed].reverse()) this.strokes.splice(index, 0, stroke);
+    this.redraw();
+  }
+
+  clear() {
+    if (!this.strokes.length) return;
+    this.history.push({ removed: this.strokes.map((stroke, index) => ({ stroke, index })).reverse() });
+    this.strokes = [];
+    this.redraw();
+  }
+
   get isEmpty() { return !this.strokes.some((s) => !s.erase); }
 
   redraw() { paint(this.canvas, this.strokes, this.canvas.width); }

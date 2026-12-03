@@ -169,13 +169,20 @@ a { color: var(--accent); }
 #doodle-screen { display: flex; flex-direction: column; height: 100dvh; }
 .doodle-wrap { flex: 1; min-height: 0; overflow: hidden; display: flex; justify-content: center; align-items: center; }
 #doodle-canvas { border-radius: 16px; background: #2b2c2e; touch-action: none; display: block; flex: none; }
-.doodle-tools { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 12px 10px calc(14px + var(--safe-bottom)); }
+.doodle-tools { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 12px 10px calc(14px + var(--safe-bottom)); }
 .doodle-colors, .doodle-sizes { display: flex; gap: 5px; align-items: center; }
 .doodle-colors button { width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; }
 .doodle-colors button.active { border-color: var(--text); }
 .doodle-sizes button { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: var(--muted); }
-.doodle-sizes button span { display: block; border-radius: 50%; background: var(--text); }
 .doodle-sizes button.active { background: var(--surface-3); color: var(--text); }
+.doodle-tools .dot { display: block; border-radius: 50%; background: var(--text); flex: none; }
+.doodle-pop { position: absolute; right: 10px; bottom: calc(100% - 4px); z-index: 8; display: flex; flex-direction: column; min-width: 150px;
+  background: var(--surface-3); border-radius: 14px; padding: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+.doodle-pop button { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; font-size: 15px; color: var(--text); }
+.doodle-pop button .dot { margin: 0 5px; }
+.doodle-pop button.active { background: var(--surface-2); color: var(--accent); }
+.doodle-pop button.active .dot { background: var(--accent); }
+.doodle-pop svg { width: 22px; height: 22px; }
 
 /* ---------- settings ---------- */
 .settings-body { padding: 4px 22px 60px; }

@@ -112,12 +112,18 @@
     <div class="doodle-tools">
       <div id="doodle-colors" class="doodle-colors"></div>
       <div class="doodle-sizes" id="doodle-sizes">
-        <button data-size="2" aria-label="Thin"><span style="width:4px;height:4px"></span></button>
-        <button data-size="5" aria-label="Medium" class="active"><span style="width:8px;height:8px"></span></button>
-        <button data-size="12" aria-label="Thick"><span style="width:14px;height:14px"></span></button>
-        <button data-size="eraser" aria-label="Eraser" class="eraser">
-          <svg viewBox="0 0 24 24"><path d="M8 20h12M5.5 15.5l9-9a2 2 0 0 1 2.8 0l1.2 1.2a2 2 0 0 1 0 2.8l-8 8H8.5z"/></svg>
-        </button>
+        <button id="doodle-size-btn" aria-label="Pen size"><span class="dot" style="width:8px;height:8px"></span></button>
+        <button id="doodle-erase-btn" aria-label="Eraser"><svg viewBox="0 0 24 24"><path d="M8 20h12M5.5 15.5l9-9a2 2 0 0 1 2.8 0l1.2 1.2a2 2 0 0 1 0 2.8l-8 8H8.5z"/></svg></button>
+      </div>
+      <!-- Pop-up choices above the toolbar -->
+      <div id="doodle-pop-size" class="doodle-pop hidden" role="menu">
+        <button data-size="2" aria-label="Thin"><span class="dot" style="width:4px;height:4px"></span>Thin</button>
+        <button data-size="5" aria-label="Medium" class="active"><span class="dot" style="width:8px;height:8px"></span>Medium</button>
+        <button data-size="12" aria-label="Thick"><span class="dot" style="width:14px;height:14px"></span>Thick</button>
+      </div>
+      <div id="doodle-pop-erase" class="doodle-pop hidden" role="menu">
+        <button data-erase="rub"><svg viewBox="0 0 24 24"><path d="M8 20h12M5.5 15.5l9-9a2 2 0 0 1 2.8 0l1.2 1.2a2 2 0 0 1 0 2.8l-8 8H8.5z"/></svg>Rubber</button>
+        <button data-erase="line"><svg viewBox="0 0 24 24"><path d="M3 15c3-5 5-5 8-1s5 4 10-2"/><path d="M15 17l5 5M20 17l-5 5"/></svg>Whole line</button>
       </div>
     </div>
   </section>
