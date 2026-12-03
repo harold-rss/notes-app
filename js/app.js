@@ -418,9 +418,12 @@ function openNote(id) {
   fillNote();
   const fresh = isEmpty(n) && !n.path;
   setEditing(fresh);
+  // New note: cursor in the title, page at the top (focusing the body made the
+  // browser scroll the title out of view).
+  if (fresh) titleEl().focus({ preventScroll: true });
   $('#note-scroll').scrollTop = 0;
   window.scrollTo(0, 0);
-  if (fresh) bodyEl().focus();
+  if (fresh) requestAnimationFrame(() => window.scrollTo(0, 0));
 }
 
 function fillNote() {
@@ -583,7 +586,12 @@ async function handleCommand(cmd) {
   if (cmd === 'heading') togglePrefix('## ', /^#{1,3}\s+/);
   if (cmd === 'bold') wrapSelection('**');
   if (cmd === 'image') { savedCursor = bodyEl().selectionStart; $('#image-input').click(); }
-  if (cmd === 'doodle') { savedCursor = bodyEl().selectionStart; await flushSave(); go('doodle'); }
+  if (cmd === 'doodle') {
+    savedCursor = bodyEl().selectionStart;
+    await flushSave();
+    document.activeElement?.blur(); // close the keyboard before measuring the drawing square
+    go('doodle');
+  }
 }
 
 async function resizeImage(file) {
@@ -598,7 +606,17 @@ async function resizeImage(file) {
 
 function setupNoteScreen() {
   $('#back-btn').addEventListener('click', () => history.back());
-  titleEl().addEventListener('input', () => { autoGrow(titleEl()); queueSave(); });
+  titleEl().addEventListener('input', () => {
+    const el = titleEl();
+    if (el.value.includes('\n')) { // Enter typed: keep the title on one line, go to the body
+      el.value = el.value.replace(/\n/g, '');
+      if (!state.editing) setEditing(true);
+      bodyEl().focus();
+      bodyEl().setSelectionRange(0, 0);
+    }
+    autoGrow(el);
+    queueSave();
+  });
   titleEl().addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();

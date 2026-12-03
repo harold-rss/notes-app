@@ -1,50 +1,81 @@
-// Doodle pad: finger/pen drawing on a textured matte charcoal background, exported as a JPG.
-// Strokes are kept as point lists so undo can simply redraw the rest.
-// Ink is drawn on its own transparent layer, so the eraser removes ink and the
-// charcoal texture underneath shows through unchanged.
+// Doodle pad: a square of matt charcoal "paper", exported as a square JPG that is inserted
+// where the cursor was.
+//
+// Points are stored as fractions of the square (0..1), not pixels. If the square changes size
+// (keyboard closing, phone rotating), the drawing is simply redrawn at the new size, so the
+// line always stays under the finger. A ResizeObserver catches every size change.
+// Ink is drawn on its own transparent layer, so the eraser removes ink and the paper
+// underneath stays uniform.
 
 const COLORS = ['#eeede8', '#4cc3b5', '#f2c94c', '#e2705f', '#a98be8', '#6fcf6f'];
+const REF = 360;        // stroke sizes are in px for a 360px-wide square, scaled from there
+const EXPORT = 1080;    // exported image is 1080 x 1080
 
-// Charcoal texture tile: base colour with fine grain and soft blotches, made once.
-let texture = null;
-function charcoal() {
-  if (texture) return texture;
-  const size = 256;
+// Paper tile: flat paper colour with a barely visible fine grain (matt, no blotches).
+let tile = null;
+function paperTile() {
+  if (tile) return tile;
+  const size = 128;
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d');
   const img = g.createImageData(size, size);
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const gauss = () => (rnd() + rnd() + rnd() - 1.5) * 2; // roughly normal, -3..3
-  // Soft blotches: a coarse 8x8 grid of values, smoothly interpolated (wraps at the edges).
-  const n = 8;
-  const grid = Array.from({ length: n * n }, () => gauss());
-  const at = (x, y) => grid[((y + n) % n) * n + ((x + n) % n)];
-  const smooth = (t) => t * t * (3 - 2 * t);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const fx = (x / size) * n, fy = (y / size) * n;
-      const x0 = Math.floor(fx), y0 = Math.floor(fy);
-      const tx = smooth(fx - x0), ty = smooth(fy - y0);
-      const top = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * tx;
-      const bot = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * tx;
-      const v = (top + (bot - top) * ty) * 4 + gauss() * 5;
-      const i = (y * size + x) * 4;
-      img.data[i] = 44 + v; img.data[i + 1] = 45 + v; img.data[i + 2] = 47 + v; img.data[i + 3] = 255;
-    }
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = Math.round((rnd() - 0.5) * 4); // -2..2
+    img.data[i] = 43 + v; img.data[i + 1] = 44 + v; img.data[i + 2] = 46 + v; img.data[i + 3] = 255;
   }
   g.putImageData(img, 0, 0);
-  texture = c;
+  tile = c;
   return c;
+}
+
+// Draw strokes onto a canvas whose bitmap is `px` pixels square.
+let inkLayer = null;
+function paint(canvas, strokes, px) {
+  if (!inkLayer || inkLayer.width !== px) {
+    inkLayer = document.createElement('canvas');
+    inkLayer.width = inkLayer.height = px;
+  }
+  const ink = inkLayer;
+  const ctx = ink.getContext('2d');
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.clearRect(0, 0, px, px);
+  const k = px / REF;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const s of strokes) {
+    ctx.globalCompositeOperation = s.erase ? 'destination-out' : 'source-over';
+    ctx.strokeStyle = ctx.fillStyle = s.color;
+    ctx.lineWidth = s.size * k;
+    const p = s.pts.map(([x, y]) => [x * px, y * px]);
+    if (p.length === 1) {
+      ctx.beginPath();
+      ctx.arc(p[0][0], p[0][1], (s.size * k) / 2, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
+    // Smooth curve through the midpoints between samples.
+    ctx.beginPath();
+    ctx.moveTo(p[0][0], p[0][1]);
+    for (let i = 1; i < p.length - 1; i++) {
+      ctx.quadraticCurveTo(p[i][0], p[i][1], (p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2);
+    }
+    ctx.lineTo(p[p.length - 1][0], p[p.length - 1][1]);
+    ctx.stroke();
+  }
+  const out = canvas.getContext('2d');
+  out.setTransform(1, 0, 0, 1, 0, 0);
+  out.fillStyle = out.createPattern(paperTile(), 'repeat');
+  out.fillRect(0, 0, px, px);
+  out.drawImage(ink, 0, 0);
 }
 
 export class Doodle {
   constructor(canvas, colorBox, sizeBox) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
-    this.ink = document.createElement('canvas');
-    this.ictx = this.ink.getContext('2d');
+    this.wrap = canvas.parentElement;
     this.strokes = [];
     this.current = null;
     this.color = COLORS[0];
@@ -79,28 +110,39 @@ export class Doodle {
 
     canvas.addEventListener('pointerdown', (e) => this.start(e));
     canvas.addEventListener('pointermove', (e) => this.move(e));
-    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) canvas.addEventListener(ev, () => this.end());
+    for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, () => this.end());
+
+    // Any change in the available space: resize the square and redraw (strokes are kept).
+    new ResizeObserver(() => this.fit()).observe(this.wrap);
   }
 
-  // Call when the doodle screen opens (canvas size is known then).
-  reset() {
-    const r = this.canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = this.ink.width = Math.round(r.width * dpr);
-    this.canvas.height = this.ink.height = Math.round(r.height * dpr);
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.ictx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.pattern = this.ctx.createPattern(charcoal(), 'repeat');
-    this.strokes = [];
+  // Make the canvas the largest square that fits, with a crisp bitmap.
+  fit() {
+    const r = this.wrap.getBoundingClientRect();
+    const side = Math.floor(Math.min(r.width - 24, r.height - 12)); // 12px margin each side
+    if (side <= 0) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    this.canvas.style.width = this.canvas.style.height = side + 'px';
+    const px = Math.round(side * dpr);
+    if (this.canvas.width !== px) this.canvas.width = this.canvas.height = px;
     this.redraw();
   }
 
+  // Call when the doodle screen opens.
+  reset() {
+    this.strokes = [];
+    this.current = null;
+    this.fit();
+  }
+
+  // Finger position as a fraction of the square, measured fresh on every event.
   point(e) {
     const r = this.canvas.getBoundingClientRect();
-    return [e.clientX - r.left, e.clientY - r.top];
+    return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
   }
 
   start(e) {
+    e.preventDefault();
     this.canvas.setPointerCapture(e.pointerId);
     this.current = { erase: this.eraser, color: this.color, size: this.eraser ? 22 : this.size, pts: [this.point(e)] };
     this.strokes.push(this.current);
@@ -120,60 +162,13 @@ export class Doodle {
   clear() { this.strokes = []; this.redraw(); }
   get isEmpty() { return !this.strokes.some((s) => !s.erase); }
 
-  redraw() {
-    const ctx = this.ictx;
-    const r = this.canvas.getBoundingClientRect();
-    ctx.clearRect(0, 0, r.width, r.height);
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (const s of this.strokes) {
-      ctx.globalCompositeOperation = s.erase ? 'destination-out' : 'source-over';
-      ctx.strokeStyle = s.color;
-      ctx.fillStyle = s.color;
-      ctx.lineWidth = s.size;
-      const p = s.pts;
-      if (p.length === 1) {
-        ctx.beginPath();
-        ctx.arc(p[0][0], p[0][1], s.size / 2, 0, Math.PI * 2);
-        ctx.fill();
-        continue;
-      }
-      // Smooth curve through the midpoints between samples.
-      ctx.beginPath();
-      ctx.moveTo(p[0][0], p[0][1]);
-      for (let i = 1; i < p.length - 1; i++) {
-        const mx = (p[i][0] + p[i + 1][0]) / 2;
-        const my = (p[i][1] + p[i + 1][1]) / 2;
-        ctx.quadraticCurveTo(p[i][0], p[i][1], mx, my);
-      }
-      ctx.lineTo(p[p.length - 1][0], p[p.length - 1][1]);
-      ctx.stroke();
-    }
-    ctx.globalCompositeOperation = 'source-over';
-    // Charcoal texture first, then the ink layer on top (pixel for pixel).
-    const main = this.ctx;
-    main.save();
-    main.setTransform(1, 0, 0, 1, 0, 0);
-    main.fillStyle = this.pattern;
-    main.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    main.drawImage(this.ink, 0, 0);
-    main.restore();
-  }
+  redraw() { paint(this.canvas, this.strokes, this.canvas.width); }
 
-  // Crop to the drawn area (plus margin) so the image isn't mostly empty.
+  // The whole square, drawn fresh at a fixed size (independent of the screen).
   toBlob() {
-    const pts = this.strokes.filter((s) => !s.erase).flatMap((s) => s.pts.map(([x, y]) => [x, y, s.size]));
-    const r = this.canvas.getBoundingClientRect();
-    const pad = 24;
-    const x0 = Math.max(0, Math.min(...pts.map((p) => p[0] - p[2])) - pad);
-    const y0 = Math.max(0, Math.min(...pts.map((p) => p[1] - p[2])) - pad);
-    const x1 = Math.min(r.width, Math.max(...pts.map((p) => p[0] + p[2])) + pad);
-    const y1 = Math.min(r.height, Math.max(...pts.map((p) => p[1] + p[2])) + pad);
-    const scale = this.canvas.width / r.width;
     const out = document.createElement('canvas');
-    out.width = Math.round((x1 - x0) * scale);
-    out.height = Math.round((y1 - y0) * scale);
-    out.getContext('2d').drawImage(this.canvas, x0 * scale, y0 * scale, out.width, out.height, 0, 0, out.width, out.height);
-    return new Promise((resolve) => out.toBlob(resolve, 'image/jpeg', 0.88));
+    out.width = out.height = EXPORT;
+    paint(out, this.strokes, EXPORT);
+    return new Promise((resolve) => out.toBlob(resolve, 'image/jpeg', 0.9));
   }
 }
