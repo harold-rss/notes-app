@@ -10,7 +10,11 @@ import { Doodle } from './doodle.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const PALETTE = ['#4cc3b5', '#2aa3a8', '#3fae5a', '#9bc53d', '#c9a227', '#e07a3a', '#e2705f', '#d6609b', '#9b5de5', '#5b8def', '#8eaaa6'];
+// Folder colours: many distinct hues so every folder can have its own.
+const PALETTE = ['#ef5350', '#ff7043', '#ffa726', '#ffd54f', '#d4e157', '#9ccc65', '#66bb6a', '#26a69a',
+  '#4dd0e1', '#29b6f6', '#42a5f5', '#5c6bc0', '#7e57c2', '#ab47bc', '#ec407a', '#f48fb1',
+  '#a1887f', '#8d6e63', '#78909c', '#bdbdbd'];
+const unusedColor = () => PALETTE.find((c) => !state.folders.some((f) => f.color === c)) || PALETTE[state.folders.length % PALETTE.length];
 const TZ = 'Africa/Johannesburg';
 const PAGE = 50;
 
@@ -66,7 +70,7 @@ const inSpace = (n) => state.space === 'all' || noteSpace(n) === state.space;
 async function ensureWorkFolder() {
   let f = state.folders.find((x) => x.space === 'work' && x.name === 'Work');
   if (!f) {
-    f = { name: 'Work', color: '#e07a3a', space: 'work' };
+    f = { name: 'Work', color: unusedColor(), space: 'work' };
     state.folders.push(f);
     await saveFolders();
   }
@@ -116,11 +120,22 @@ let lastStatus = { state: 'idle', text: '' };
 onSyncStatus((s) => { lastStatus = s; updateSyncBadge(); });
 
 async function refreshAfterSync() {
-  const editingId = state.editing ? state.current?.id : null;
-  const keep = editingId ? state.notes.get(editingId) : null;
+  // Typing in the title counts as editing too, even when the body is in view mode.
+  const editing = state.editing || document.activeElement === titleEl();
+  const keep = editing ? state.current : null;
   await loadAll();
-  if (keep) state.notes.set(editingId, keep); // never yank a note out from under the editor
-  if (state.current && !state.editing) {
+  if (keep) {
+    // Never yank a note out from under the editor, but take the file path and sha the
+    // sync just recorded, so the next save edits the same file instead of making a new one.
+    const fresh = state.notes.get(keep.id);
+    if (fresh) {
+      keep.path = fresh.path;
+      keep.sha = fresh.sha;
+      if (fresh.rev === keep.rev) keep.dirty = fresh.dirty;
+    }
+    state.notes.set(keep.id, keep);
+  }
+  if (state.current && !editing) {
     const fresh = state.notes.get(state.current.id);
     if (fresh) { state.current = fresh; fillNote(); }
   }
@@ -156,11 +171,23 @@ function go(name, data = {}) {
   route({ screen: name, ...data });
 }
 
+// Where the list was when we left it, so Back returns to the same spot.
+let listPos = null;
+
 function route(st) {
   const target = st?.screen || 'list';
   const from = screen();
+  if (from === 'list' && target !== 'list') {
+    const card = st?.id && document.querySelector(`.card-wrap[data-id="${CSS.escape(st.id)}"]`);
+    listPos = { y: window.scrollY, shown: state.shown, id: st?.id, top: card ? card.getBoundingClientRect().top : null };
+  }
   if (from === 'note' && target === 'list') leaveNote();
-  if (target === 'list') { show('list'); renderList(); }
+  if (target === 'list') {
+    show('list');
+    renderList();
+    if (from !== 'list' && listPos) restoreListPos(listPos);
+    listPos = null;
+  }
   if (target === 'note') {
     show('note'); // show first: hidden elements can't be focused or measured
     if (from !== 'doodle') openNote(st.id);
@@ -168,6 +195,19 @@ function route(st) {
   if (target === 'doodle') { show('doodle'); requestAnimationFrame(() => doodle.reset()); }
   if (target === 'settings') { show('settings'); renderSettings(); }
 }
+
+function restoreListPos(pos) {
+  // Render at least as many cards as before, including the note that was opened.
+  const idx = pos.id ? state.list.findIndex((n) => n.id === pos.id) : -1;
+  const need = Math.max(pos.shown, idx + 1);
+  while (state.shown < need && state.shown < state.list.length) renderMore();
+  const card = pos.id && document.querySelector(`.card-wrap[data-id="${CSS.escape(pos.id)}"]`);
+  // Put the opened note back where it was on screen (it may have moved if it was edited).
+  if (card && pos.top !== null) window.scrollTo(0, window.scrollY + card.getBoundingClientRect().top - pos.top);
+  else window.scrollTo(0, pos.y);
+}
+
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
 window.addEventListener('popstate', (e) => {
   if (!$('#sheet').classList.contains('hidden')) { hideSheet(); return; }
@@ -387,6 +427,7 @@ function fillNote() {
   const n = state.current;
   titleEl().value = n.title || '';
   bodyEl().value = n.body || '';
+  updateTitleHint();
   autoGrow(titleEl());
   renderDates();
   renderFolderChip();
@@ -394,6 +435,14 @@ function fillNote() {
   $('#conflict-banner').classList.toggle('hidden', !n.conflict);
   if (!state.editing) renderView();
   updateWordCount();
+}
+
+// An empty title shows the note's first line greyed out, as in the list. Nothing is saved
+// into the title unless you type one.
+function updateTitleHint() {
+  const n = state.current;
+  if (!n) return;
+  titleEl().placeholder = displayTitle({ body: state.editing ? bodyEl().value : n.body }) || 'Title';
 }
 
 function renderDates() {
@@ -558,7 +607,7 @@ function setupNoteScreen() {
       bodyEl().setSelectionRange(0, 0);
     }
   });
-  bodyEl().addEventListener('input', () => { autoGrow(bodyEl()); queueSave(); });
+  bodyEl().addEventListener('input', () => { autoGrow(bodyEl()); updateTitleHint(); queueSave(); });
 
   // Smart Enter: continue checklists and bullet lists.
   bodyEl().addEventListener('keydown', (e) => {
@@ -658,7 +707,7 @@ function setupDoodle() {
   $('#doodle-save').addEventListener('click', async () => {
     if (doodle.isEmpty) { history.back(); return; }
     const blob = await doodle.toBlob();
-    const name = await addAsset(blob, 'png');
+    const name = await addAsset(blob, 'jpg');
     history.back();
     setTimeout(() => { setEditing(true); insertBlock(`![doodle](../../assets/${name})`); }, 60);
   });
@@ -688,11 +737,11 @@ function pickFolder(n) {
 
 // Create (folder = null) or edit a folder: name, colour, delete.
 function folderEditor(folder, onCreated) {
-  let color = folder?.color || (state.space === 'work' ? '#e07a3a' : PALETTE[state.folders.length % PALETTE.length]);
+  let color = folder?.color || unusedColor();
   let space = folder?.space || (state.space === 'work' ? 'work' : 'personal');
   openSheet(`<h4>${folder ? 'Edit folder' : 'New folder'}</h4>
     <input class="sheet-input" id="folder-name" value="${esc(folder?.name || '')}" placeholder="Folder name" maxlength="40">
-    <div class="colors">${PALETTE.map((c) => `<button data-color="${c}" style="background:${c}" class="${c === color ? 'active' : ''}"></button>`).join('')}</div>
+    <div class="colors">${PALETTE.map((c) => `<button data-color="${c}" style="background:${c}" class="${c === color ? 'active' : ''}${state.folders.some((f) => f.color === c && f !== folder) ? ' used' : ''}"></button>`).join('')}</div>
     <div class="space-pick"><button data-space="personal" class="${space === 'personal' ? 'active' : ''}">Personal</button><button data-space="work" class="${space === 'work' ? 'active' : ''}">${BRIEFCASE}Work</button></div>
     <div class="sheet-actions">${folder ? '<button class="text-btn" data-act="delete" style="color:var(--danger)">Delete folder</button><span class="spacer"></span>' : ''}<button class="done-btn" data-act="save">${folder ? 'Save' : 'Create'}</button></div>`,
   async (act) => {

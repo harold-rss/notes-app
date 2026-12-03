@@ -60,7 +60,10 @@ async function runSync({ onChange = () => {} } = {}, attempt = 0) {
 
     if (!prevHead || prevHead.commit !== head.commit) {
       const entries = await gh.tree(head.tree);
+      const before = remote;
       remote = Object.fromEntries(entries.map((e) => [e.path, e.sha]));
+      // Forget shown images that changed in the repo, so they load fresh.
+      for (const name of urlCache.keys()) if (remote[`assets/${name}`] !== before[`assets/${name}`]) urlCache.delete(name);
       changed = await pull(gh, remote, onChange);
       await db.meta.set('remoteShas', remote);
       await db.meta.set('head', head);
@@ -220,7 +223,7 @@ async function push(gh, cfg, head, remote) {
   for (const a of assetResults) {
     remote[`assets/${a.name}`] = a.sha;
     const cur = await db.get('assets', a.name);
-    if (cur) await db.put('assets', { ...cur, dirty: false });
+    if (cur) await db.put('assets', { ...cur, dirty: false, sha: a.sha });
   }
   if (foldersDirty) {
     remote['folders.json'] = await gitBlobSha(new TextEncoder().encode(foldersContent));
@@ -247,12 +250,18 @@ export async function assetUrl(name) {
   if (!name) return null;
   if (urlCache.has(name)) return urlCache.get(name);
   let rec = await db.get('assets', name);
+  const sha = ((await db.meta.get('remoteShas')) || {})[`assets/${name}`];
+  // An image can change in the repo under the same name (e.g. Claude re-renders doodles).
+  // Compare the saved copy's git sha with the repo's and download again if they differ.
+  if (rec && !rec.dirty && sha && rec.sha !== sha) {
+    const local = rec.sha || await gitBlobSha(new Uint8Array(await rec.blob.arrayBuffer()));
+    if (local === sha) { rec = { ...rec, sha }; await db.put('assets', rec); } else rec = null;
+  }
   if (!rec) {
-    const sha = ((await db.meta.get('remoteShas')) || {})[`assets/${name}`];
     const c = await client();
     if (!sha || !c) return null;
     const bytes = await c.gh.blobBytes(sha);
-    rec = { name, blob: new Blob([bytes], { type: MIME[name.split('.').pop().toLowerCase()] || 'image/png' }), dirty: false };
+    rec = { name, sha, blob: new Blob([bytes], { type: MIME[name.split('.').pop().toLowerCase()] || 'image/png' }), dirty: false };
     await db.put('assets', rec);
   }
   const url = URL.createObjectURL(rec.blob);

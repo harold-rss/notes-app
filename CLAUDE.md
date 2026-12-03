@@ -21,7 +21,7 @@ js/sync.js            pull/push with GitHub (one commit per sync, conflict copie
 js/github.js          GitHub git-data API client + git blob sha
 js/db.js              IndexedDB wrapper (notes, assets, meta)
 js/md.js              small markdown renderer (checklists, images, tags)
-js/doodle.js          drawing pad, exports PNG
+js/doodle.js          drawing pad on textured charcoal, exports JPG
 sw.js                 offline cache of app files
 ```
 
