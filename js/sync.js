@@ -7,7 +7,7 @@
 
 import { db } from './db.js';
 import { GitHub, gitBlobSha } from './github.js';
-import { parseNote, serializeNote, makePath, newId, displayTitle, assetName } from './note.js';
+import { parseNote, serializeNote, makePath, newId, displayTitle, assetName, companion } from './note.js';
 
 const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' };
 let running = null;
@@ -172,7 +172,10 @@ async function push(gh, cfg, head, remote) {
 
   // Images: only the ones still used by a note.
   const used = new Set();
-  for (const n of live) for (const m of (n.body || '').matchAll(/\]\(([^)]*assets\/[^)]+)\)/g)) used.add(assetName(m[1]));
+  for (const n of live) for (const m of (n.body || '').matchAll(/\]\(([^)]*assets\/[^)]+)\)/g)) {
+    used.add(assetName(m[1]));
+    if (companion(assetName(m[1]))) used.add(companion(assetName(m[1]))); // doodle strokes
+  }
   const assetResults = [];
   for (const a of assets) {
     if (!used.has(a.name)) { await db.del('assets', a.name); continue; }
@@ -188,6 +191,8 @@ async function push(gh, cfg, head, remote) {
     for (const m of (n.body || '').matchAll(/\]\(([^)]*assets\/[^)]+)\)/g)) {
       const name = assetName(m[1]);
       if (name && !used.has(name) && remote[`assets/${name}`]) entries.push({ path: `assets/${name}`, sha: null });
+      const cj = companion(name);
+      if (cj && !used.has(cj) && remote[`assets/${cj}`]) entries.push({ path: `assets/${cj}`, sha: null });
     }
   }
 
@@ -273,5 +278,11 @@ export async function addAsset(blob, ext) {
   const name = `${newId()}.${ext}`;
   await db.put('assets', { name, blob, dirty: true });
   urlCache.set(name, URL.createObjectURL(blob));
+  return name;
+}
+
+// Save a file under a chosen name (used for a doodle's stroke file).
+export async function addAssetAs(name, blob) {
+  await db.put('assets', { name, blob, dirty: true });
   return name;
 }

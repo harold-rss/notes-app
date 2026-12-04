@@ -108,3 +108,8 @@ export function assetName(src) {
 export function fold(text) {
   return (text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
+
+// A doodle's strokes are kept beside its picture: "abc.jpg" -> "abc.json". Other files have none.
+export function companion(name) {
+  return /\.jpg$/i.test(name || '') ? name.replace(/\.jpg$/i, '.json') : null;
+}

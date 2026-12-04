@@ -3,9 +3,9 @@
 // works offline; sync catches up later.
 
 import { db } from './db.js';
-import { sync, onSyncStatus, connect, getConfig, assetUrl, addAsset } from './sync.js';
-import { newId, nowIso, displayTitle, isEmpty, plainText, firstImage, assetName, fold } from './note.js';
-import { render, toggleCheck, markText } from './md.js';
+import { sync, onSyncStatus, connect, getConfig, assetUrl, addAsset, addAssetAs } from './sync.js';
+import { newId, nowIso, displayTitle, isEmpty, plainText, firstImage, assetName, fold, companion } from './note.js';
+import { render, toggleCheck, markText, toEdit, fromEdit, imgMarker } from './md.js';
 import { Doodle } from './doodle.js';
 import { lock } from './lock.js';
 
@@ -200,7 +200,7 @@ function route(st) {
     show('note'); // show first: hidden elements can't be focused or measured
     if (from !== 'doodle') openNote(st.id);
   }
-  if (target === 'doodle') { show('doodle'); requestAnimationFrame(() => doodle.reset()); }
+  if (target === 'doodle') { show('doodle'); requestAnimationFrame(() => doodle.reset(doodleEdit)); }
   if (target === 'settings') { show('settings'); renderSettings(); }
 }
 
@@ -460,7 +460,43 @@ function setupListGestures() {
 const titleEl = () => $('#title-input');
 const bodyEl = () => $('#body-input');
 
-function autoGrow(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
+// Resize a text box to fit its text. Shrinking it to "auto" first makes the page jump to the
+// top, so the scroll position is saved and put back, then the cursor is kept in view.
+function autoGrow(el) {
+  const y = window.scrollY, sy = $('#note-scroll').scrollTop;
+  el.style.height = 'auto';
+  el.style.height = el.scrollHeight + 'px';
+  window.scrollTo(0, y);
+  $('#note-scroll').scrollTop = sy;
+  if (el === bodyEl()) requestAnimationFrame(() => keepCaretVisible(el));
+}
+
+// Where the cursor is on screen: measured with a hidden copy of the text up to the cursor.
+function caretBox(el) {
+  const cs = getComputedStyle(el);
+  const d = document.createElement('div');
+  for (const p of ['width', 'fontSize', 'fontFamily', 'fontWeight', 'lineHeight', 'letterSpacing']) d.style[p] = cs[p];
+  d.style.cssText += ';position:absolute;visibility:hidden;left:-9999px;top:0;white-space:pre-wrap;overflow-wrap:break-word;padding:0;box-sizing:border-box';
+  d.textContent = el.value.slice(0, el.selectionEnd);
+  const s = document.createElement('span');
+  s.textContent = '\u200b';
+  d.appendChild(s);
+  document.body.appendChild(d);
+  const y = s.offsetTop;
+  d.remove();
+  return { y, h: parseFloat(cs.lineHeight) || 28 };
+}
+
+// Scroll just enough that the cursor line is not hidden behind the keyboard toolbar (or the header).
+function keepCaretVisible(el) {
+  if (document.activeElement !== el || el.classList.contains('hidden')) return;
+  const { y, h } = caretBox(el);
+  const top = el.getBoundingClientRect().top + y;
+  const bottom = top + h;
+  const limit = Math.min(window.innerHeight, $('#edit-toolbar').getBoundingClientRect().top) - 14;
+  if (bottom > limit) window.scrollBy(0, bottom - limit);
+  else if (top < 70) window.scrollBy(0, top - 70);
+}
 
 function openNote(id) {
   const n = state.notes.get(id);
@@ -481,7 +517,7 @@ function openNote(id) {
 function fillNote() {
   const n = state.current;
   titleEl().value = n.title || '';
-  bodyEl().value = n.body || '';
+  bodyEl().value = toEdit(n.body);
   updateTitleHint();
   autoGrow(titleEl());
   renderDates();
@@ -497,7 +533,7 @@ function fillNote() {
 function updateTitleHint() {
   const n = state.current;
   if (!n) return;
-  titleEl().placeholder = displayTitle({ body: state.editing ? bodyEl().value : n.body }) || 'Title';
+  titleEl().placeholder = displayTitle({ body: state.editing ? fromEdit(bodyEl().value) : n.body }) || 'Title';
 }
 
 function renderDates() {
@@ -533,7 +569,7 @@ function setEditing(on) {
   $('#note-view').classList.toggle('hidden', on);
   bodyEl().classList.toggle('hidden', !on);
   $('[data-cmd="done"]').textContent = on ? 'Done' : 'Edit';
-  if (on) { bodyEl().value = state.current.body || ''; requestAnimationFrame(() => autoGrow(bodyEl())); }
+  if (on) { bodyEl().value = toEdit(state.current.body); requestAnimationFrame(() => autoGrow(bodyEl())); }
   else renderView();
 }
 
@@ -548,7 +584,7 @@ async function flushSave() {
   const n = state.current;
   if (!n) return;
   const title = titleEl().value.replace(/\n/g, ' ');
-  const body = state.editing ? bodyEl().value : n.body;
+  const body = state.editing ? fromEdit(bodyEl().value) : n.body;
   if (title === (n.title || '') && body === (n.body || '')) return;
   n.title = title;
   n.body = body;
@@ -583,6 +619,7 @@ async function deleteNote(n) {
 // Insert text at the cursor, on its own line(s).
 let savedCursor = null;
 function insertBlock(text) {
+  if (/^!\[/.test(text)) text = imgMarker(text); // images show as a short marker while editing
   if (!state.editing) setEditing(true);
   const el = bodyEl();
   const pos = savedCursor ?? el.selectionStart ?? el.value.length;
@@ -607,7 +644,7 @@ function togglePrefix(prefix, pattern) {
   if (end < 0) end = v.length;
   const lines = v.slice(start, end).split('\n');
   const all = lines.every((l) => pattern.test(l));
-  const strip = /^(\s*)([-*]\s+\[[ xX]\]\s|[-*•]\s+|#{1,3}\s+|\d+[.)]\s+)/;
+  const strip = /^(\s*)([\u2610\u2611]\s?|[-*]\s+\[[ xX]\]\s|[-*•]\s+|#{1,3}\s+|\d+[.)]\s+)/;
   const next = lines.map((l) => (all ? l.replace(pattern, '') : prefix + l.replace(strip, '$1'))).join('\n');
   el.value = v.slice(0, start) + next + v.slice(end);
   const caret = start + next.length;
@@ -633,12 +670,13 @@ async function handleCommand(cmd) {
     return;
   }
   if (!state.editing) { setEditing(true); bodyEl().focus(); bodyEl().setSelectionRange(bodyEl().value.length, bodyEl().value.length); }
-  if (cmd === 'check') togglePrefix('- [ ] ', /^\s*[-*]\s+\[[ xX]\]\s?/);
+  if (cmd === 'check') togglePrefix('\u2610 ', /^\s*[\u2610\u2611]\s?/);
   if (cmd === 'list') togglePrefix('- ', /^\s*[-*•]\s+(?!\[[ xX]\])/);
   if (cmd === 'heading') togglePrefix('## ', /^#{1,3}\s+/);
   if (cmd === 'bold') wrapSelection('**');
   if (cmd === 'image') { savedCursor = bodyEl().selectionStart; $('#image-input').click(); }
   if (cmd === 'doodle') {
+    doodleEdit = null;
     savedCursor = bodyEl().selectionStart;
     await flushSave();
     document.activeElement?.blur(); // close the keyboard before measuring the drawing square
@@ -654,6 +692,41 @@ async function resizeImage(file) {
   c.height = Math.round(bmp.height * scale);
   c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
   return new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.82));
+}
+
+// Big view of a picture, with a button to draw on it.
+function openLightbox(img) {
+  if (!img.src) return;
+  const src = img.dataset.src;
+  const box = document.createElement('div');
+  box.className = 'lightbox';
+  box.innerHTML = `<img src="${img.src}" alt=""><div class="lb-bar"><button data-act="edit">Draw on it</button><button data-act="close">Close</button></div>`;
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    box.remove();
+    if (b?.dataset.act === 'edit') editPicture(src);
+  });
+  document.body.appendChild(box);
+}
+
+// Re-open a doodle in the drawing pad. A doodle saved by this version brings its strokes back
+// (everything can be erased or changed); an older doodle or any other picture is drawn on top of.
+let doodleEdit = null;
+async function editPicture(src) {
+  const name = assetName(src);
+  await flushSave();
+  let strokes = null, base = null;
+  try {
+    const j = companion(name) && await assetUrl(companion(name));
+    if (j) strokes = await (await fetch(j)).json();
+  } catch { strokes = null; }
+  if (!strokes) {
+    const url = await assetUrl(name).catch(() => null);
+    base = url && await new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = url; });
+    if (!base) { snack('Picture not available offline'); return; }
+  }
+  doodleEdit = { src, strokes, base };
+  go('doodle');
 }
 
 function setupNoteScreen() {
@@ -686,14 +759,14 @@ function setupNoteScreen() {
     const pos = el.selectionStart;
     const lineStart = el.value.lastIndexOf('\n', pos - 1) + 1;
     const line = el.value.slice(lineStart, pos);
-    const m = line.match(/^(\s*)([-*]\s+\[[ xX]\]\s|[-*•]\s+|(\d+)[.)]\s+)(.*)$/);
+    const m = line.match(/^(\s*)([\u2610\u2611]\s|[-*]\s+\[[ xX]\]\s|[-*•]\s+|(\d+)[.)]\s+)(.*)$/);
     if (!m) return;
     e.preventDefault();
     if (!m[4].trim()) { // empty item: end the list
       el.value = el.value.slice(0, lineStart) + el.value.slice(pos);
       el.setSelectionRange(lineStart, lineStart);
     } else {
-      const marker = m[3] ? `${Number(m[3]) + 1}. ` : m[2].replace(/\[[xX]\]/, '[ ]');
+      const marker = m[3] ? `${Number(m[3]) + 1}. ` : m[2].replace(/\[[xX]\]/, '[ ]').replace('\u2611', '\u2610');
       const ins = '\n' + m[1] + marker;
       el.value = el.value.slice(0, pos) + ins + el.value.slice(el.selectionEnd);
       el.setSelectionRange(pos + ins.length, pos + ins.length);
@@ -711,6 +784,8 @@ function setupNoteScreen() {
       return;
     }
     if (e.target.closest('a')) return;
+    const pic = e.target.closest('img');
+    if (pic) { openLightbox(pic); return; } // a picture opens big; it does not switch to editing
     setEditing(true);
     const el = bodyEl();
     el.focus();
@@ -773,14 +848,27 @@ function setupNoteScreen() {
 let doodle;
 function setupDoodle() {
   doodle = new Doodle($('#doodle-canvas'), $('#doodle-colors'), $('#doodle-sizes'));
-  $('#doodle-cancel').addEventListener('click', () => history.back());
+  $('#doodle-cancel').addEventListener('click', () => { doodleEdit = null; history.back(); });
   $('#doodle-undo').addEventListener('click', () => doodle.undo());
   $('#doodle-clear').addEventListener('click', () => doodle.clear());
   $('#doodle-save').addEventListener('click', async () => {
-    if (doodle.isEmpty) { history.back(); return; }
+    const edit = doodleEdit;
+    doodleEdit = null;
+    if (edit ? !doodle.changed : doodle.isEmpty) { history.back(); return; }
     const blob = await doodle.toBlob();
     const name = await addAsset(blob, 'jpg');
+    // Keep the strokes beside the picture so it can be edited again (not when it was drawn on top of a picture).
+    if (!doodle.base) await addAssetAs(companion(name), new Blob([JSON.stringify(doodle.toJSON())], { type: 'application/json' }));
     history.back();
+    if (edit) { // swap the old picture for the new one in the note
+      setTimeout(async () => {
+        const n = state.current;
+        n.body = (n.body || '').replace(edit.src, `../../assets/${name}`);
+        await saveNote(n);
+        if (state.editing) bodyEl().value = toEdit(n.body); else renderView();
+      }, 60);
+      return;
+    }
     setTimeout(() => { setEditing(true); insertBlock(`![doodle](../../assets/${name})`); }, 60);
   });
 }
