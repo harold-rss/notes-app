@@ -32,7 +32,7 @@ const state = {
   list: [],
 };
 
-// A locked note is "hidden" until the lock is opened (PIN or fingerprint) on this device.
+// A locked note is "hidden" until the lock is opened (pattern or fingerprint) on this device.
 const isHidden = (n) => n.locked && !lock.unlocked;
 const LOCK_ICON = '<svg viewBox="0 0 24 24" class="lk"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
 const FP_ICON = '<svg viewBox="0 0 24 24"><path d="M7 19c1.5-2 2-4.5 2-7a3 3 0 0 1 6 0c0 3-.5 5.5-1.5 8"/><path d="M4.5 15c.3-1 .5-2 .5-3a7 7 0 0 1 12.8-3.9"/><path d="M19 12c0 3-.4 5.5-1.3 7.5"/><path d="M12 12c0 3.5-.8 6.3-2.5 8.5"/></svg>';
@@ -913,41 +913,77 @@ function snack(text, action, fn) {
 
 // ---------------------------------------------------------------- lock
 
-// Number pad in a sheet. Works by tapping or by typing digits on a PC keyboard.
-// verify(pin) may return false (wrong: shake and clear) or a value to finish with.
+// Pattern lock: 8 dots on a ring, each in its own colour. Draw through at least 4 of them.
+// A trail of light follows your finger or mouse; each segment takes the colour of the dot it
+// reaches. On a PC you can also press 1-8 and Enter.
+const PAT_COLORS = ['#5b8def', '#e0705a', '#2aa898', '#9b7be8', '#4fae5c', '#f2c94c', '#ec407a', '#4dd0e1'];
+const PAT_R = 102;
+const patPos = (i) => { const a = (-90 + i * 45) * Math.PI / 180; return [Math.cos(a) * PAT_R, Math.sin(a) * PAT_R]; };
+
+// verify(pattern) may return false (wrong: shake and clear) or a value to finish with.
 // Resolves with that value, true after a fingerprint unlock, or null if closed.
-function pinPad({ title, sub = '', verify, bio = false }) {
+function patternPad({ title, sub = '', verify, bio = false }) {
   return new Promise((resolve) => {
-    let pin = '', result = null, busy = false;
-    openSheet(`<div class="pinpad"><h4>${title}</h4><div class="pin-sub muted">${sub}</div>
-      <div class="pin-dots"><i></i><i></i><i></i><i></i></div>
-      <div class="pin-keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<button data-k="${k}">${k}</button>`).join('')}
-      ${bio ? `<button data-k="bio" class="fp" aria-label="Use fingerprint or face">${FP_ICON}</button>` : '<span></span>'}
-      <button data-k="0">0</button><button data-k="del" aria-label="Delete digit"><svg viewBox="0 0 24 24"><path d="M9 6h11v12H9l-5-6z"/><path d="M12 10l4 4M16 10l-4 4"/></svg></button></div></div>`, null, (sheet) => {
-      const box = sheet.querySelector('.pin-dots');
-      const dots = () => box.querySelectorAll('i').forEach((d, i) => d.classList.toggle('on', i < pin.length));
-      const press = async (k) => {
-        if (busy) return;
-        if (k === 'del') { pin = pin.slice(0, -1); dots(); return; }
-        if (k === 'bio') { busy = true; const ok = await lock.unlockWithBio(); busy = false; if (ok) { result = true; closeSheet(); } return; }
-        if (pin.length >= 4) return;
-        pin += k; dots();
-        if (pin.length < 4) return;
-        busy = true;
-        const r = verify ? await verify(pin) : pin;
-        busy = false;
-        if (r === false) { box.classList.add('shake'); setTimeout(() => { pin = ''; dots(); box.classList.remove('shake'); }, 420); return; }
-        result = r; closeSheet();
+    const dots = PAT_COLORS.map((c, i) => { const [x, y] = patPos(i);
+      return `<g class="pat-dot" data-i="${i}" style="--c:${c}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle class="halo" r="24"/><circle class="ring" r="14"/><circle class="core" r="7"/></g>`; }).join('');
+    openSheet(`<div class="patpad"><h4>${title}</h4><div class="pin-sub muted">${sub}</div>
+      <svg class="pat" viewBox="-150 -150 300 300" aria-label="Draw your pattern">
+        <circle class="pat-orbit" r="${PAT_R}"/><circle class="pat-core" r="34"/>
+        <g class="pat-glyph" transform="translate(-12 -12)"><path d="M12 21v-9"/><path d="M12 12C12 7.5 8.5 5 4 5c0 4.5 3.5 7 8 7z"/><path d="M12 14.5c0-4 3-6.5 8-6.5 0 4-3 6.5-8 6.5z"/></g>
+        <g class="pat-lines"></g><line class="pat-live" x1="0" y1="0" x2="0" y2="0"/>${dots}</svg>
+      <div class="pat-foot">${bio ? `<button class="text-btn pat-bio">${FP_ICON}Face / fingerprint</button>` : ''}</div></div>`, null, (sheet) => {
+      const svg = sheet.querySelector('svg.pat'), lines = svg.querySelector('.pat-lines'), live = svg.querySelector('.pat-live');
+      const subEl = sheet.querySelector('.pin-sub');
+      let seq = [], drawing = false, busy = false, result = null;
+      const toSvg = (e) => { const r = svg.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 300 - 150, (e.clientY - r.top) / r.height * 300 - 150]; };
+      const paint = () => {
+        svg.querySelectorAll('.pat-dot').forEach((d) => d.classList.toggle('on', seq.includes(+d.dataset.i)));
+        lines.innerHTML = seq.slice(1).map((i, k) => { const [x1, y1] = patPos(seq[k]), [x2, y2] = patPos(i);
+          return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" style="--c:${PAT_COLORS[i]}"/>`; }).join('');
+        live.style.display = drawing && seq.length ? '' : 'none';
       };
-      sheet.querySelector('.pin-keys').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) press(b.dataset.k); });
+      const add = (i) => { if (seq.includes(i)) return; seq.push(i); navigator.vibrate?.(12); paint(); };
+      const hit = ([x, y]) => PAT_COLORS.findIndex((_, i) => { const [dx, dy] = patPos(i); return Math.hypot(x - dx, y - dy) < 30; });
+      const reset = (msg) => { svg.classList.add('bad'); if (msg) subEl.textContent = msg;
+        setTimeout(() => { seq = []; svg.classList.remove('bad'); paint(); }, 480); };
+      const finish = async () => {
+        drawing = false; paint();
+        if (!seq.length || busy) return;
+        if (seq.length < 4) { reset('Join at least 4 dots'); return; }
+        busy = true;
+        const r = verify ? await verify(seq.join('-')) : seq.join('-');
+        busy = false;
+        if (r === false) { reset(sub); return; }
+        result = r; svg.classList.add('good'); setTimeout(closeSheet, 320);
+      };
+      svg.addEventListener('pointerdown', (e) => {
+        if (busy) return;
+        e.preventDefault(); svg.setPointerCapture(e.pointerId);
+        seq = []; drawing = true; const p = toSvg(e), i = hit(p); if (i >= 0) add(i);
+        live.setAttribute('x2', p[0]); live.setAttribute('y2', p[1]); paint();
+      });
+      svg.addEventListener('pointermove', (e) => {
+        if (!drawing) return;
+        const p = toSvg(e), i = hit(p); if (i >= 0) add(i);
+        if (seq.length) { const [x, y] = patPos(seq[seq.length - 1]);
+          live.setAttribute('x1', x); live.setAttribute('y1', y); live.setAttribute('x2', p[0]); live.setAttribute('y2', p[1]);
+          live.style.setProperty('--c', PAT_COLORS[seq[seq.length - 1]]); }
+      });
+      svg.addEventListener('pointerup', finish);
+      svg.addEventListener('pointercancel', () => { drawing = false; seq = []; paint(); });
+      const bioBtn = sheet.querySelector('.pat-bio');
+      const tryBio = async () => { if (busy) return; busy = true; const ok = await lock.unlockWithBio(); busy = false; if (ok) { result = true; closeSheet(); } };
+      bioBtn?.addEventListener('click', tryBio);
       const keys = (e) => {
-        if (/^\d$/.test(e.key)) { e.preventDefault(); press(e.key); }
-        else if (e.key === 'Backspace') { e.preventDefault(); press('del'); }
+        if (/^[1-8]$/.test(e.key)) { e.preventDefault(); add(+e.key - 1); }
+        else if (e.key === 'Backspace') { e.preventDefault(); seq.pop(); paint(); }
+        else if (e.key === 'Enter') { e.preventDefault(); finish(); }
       };
       document.addEventListener('keydown', keys);
       document.activeElement?.blur();
       onSheetClose = () => { document.removeEventListener('keydown', keys); setTimeout(() => resolve(result), 0); };
-      if (bio) setTimeout(() => press('bio'), 300); // ask for the fingerprint straight away
+      paint();
+      if (bio) setTimeout(tryBio, 300); // ask for the fingerprint straight away
     });
   });
 }
@@ -955,21 +991,21 @@ function pinPad({ title, sub = '', verify, bio = false }) {
 // Open the lock for this session. Returns true when open.
 async function unlockNotes() {
   if (lock.unlocked) return true;
-  if (!(await lock.hasPin())) return choosePin('This device has no PIN yet. Choose one to open locked notes.');
-  const ok = await pinPad({ title: 'Enter PIN', sub: 'to open locked notes', verify: async (p) => (await lock.checkPin(p)) || false, bio: await lock.hasBio() });
+  if (!(await lock.hasPin())) return choosePattern('This device has no pattern yet. Draw one to open locked notes.');
+  const ok = await patternPad({ title: 'Draw your pattern', sub: 'to open locked notes', verify: async (p) => (await lock.checkPin(p)) || false, bio: await lock.hasBio() });
   if (ok) updateLockBtn();
   return !!ok;
 }
 
-async function choosePin(sub = 'You type it to open locked notes on this device.') {
-  const first = await pinPad({ title: 'Choose a 4-digit PIN', sub });
+async function choosePattern(sub = 'Join at least 4 of the 8 dots. You draw it to open locked notes.') {
+  const first = await patternPad({ title: 'Draw a new pattern', sub });
   if (!first) return false;
-  const again = await pinPad({ title: 'Type it again', sub: 'to make sure', verify: (p) => (p === first ? p : false) });
+  const again = await patternPad({ title: 'Draw it again', sub: 'to make sure', verify: (p) => (p === first ? p : false) });
   if (!again) return false;
   await lock.setPin(first);
   updateLockBtn();
-  if (!(await lock.hasBio()) && (await lock.bioAvailable())) snack('PIN set', 'Use fingerprint too', () => enableBio());
-  else snack('PIN set');
+  if (!(await lock.hasBio()) && (await lock.bioAvailable())) snack('Pattern set', 'Use fingerprint too', () => enableBio());
+  else snack('Pattern set');
   return true;
 }
 
@@ -980,7 +1016,7 @@ async function enableBio() {
 
 async function toggleNoteLock(n) {
   if (!n.locked) {
-    if (!(await lock.hasPin()) && !(await choosePin())) return;
+    if (!(await lock.hasPin()) && !(await choosePattern())) return;
     n.locked = true;
     snack('Note locked');
   } else {
@@ -1012,9 +1048,9 @@ function relockNow() {
 
 function renderLockSettings(hasPin, hasBio, bioOk) {
   $('#lock-info').textContent = hasPin
-    ? `PIN is set on this device${hasBio ? ', fingerprint / face unlock on' : ''}. Locked notes lock again when the app is away for a minute.`
-    : 'No PIN yet. Lock a note (⋮ menu in a note) and you will be asked to choose one.';
-  $('#pin-change').textContent = hasPin ? 'Change PIN' : 'Set PIN';
+    ? `Pattern is set on this device${hasBio ? ', fingerprint / face unlock on' : ''}. Locked notes lock again when the app is away for a minute.`
+    : 'No pattern yet. Lock a note (⋮ menu in a note) and you will be asked to draw one.';
+  $('#pin-change').textContent = hasPin ? 'Change pattern' : 'Set pattern';
   $('#bio-toggle').classList.toggle('hidden', !hasPin || !bioOk);
   $('#bio-toggle').textContent = hasBio ? 'Turn off fingerprint / face unlock' : 'Use fingerprint / face unlock';
   $('#pin-forgot').classList.toggle('hidden', !hasPin);
@@ -1026,21 +1062,21 @@ function setupLock() {
     else if (await unlockNotes()) renderList();
   });
   $('#pin-change').addEventListener('click', async () => {
-    if ((await lock.hasPin()) && !(await pinPad({ title: 'Current PIN', verify: async (p) => (await lock.checkPin(p)) || false }))) return;
-    await choosePin();
+    if ((await lock.hasPin()) && !(await patternPad({ title: 'Current pattern', verify: async (p) => (await lock.checkPin(p)) || false }))) return;
+    await choosePattern();
     renderSettings();
   });
   $('#bio-toggle').addEventListener('click', async () => {
     if (await lock.hasBio()) { await lock.disableBio(); snack('Fingerprint / face unlock is off'); renderSettings(); }
     else enableBio();
   });
-  // Forgot the PIN: paste the GitHub token again to prove it's you, then choose a new PIN.
+  // Forgot the pattern: paste the GitHub token again to prove it's you, then draw a new one.
   $('#pin-forgot').addEventListener('click', async () => {
-    const t = prompt('Forgot your PIN?\n\nPaste your GitHub token (the one this app uses) to choose a new PIN:');
+    const t = prompt('Forgot your pattern?\n\nPaste your GitHub token (the one this app uses) to draw a new one:');
     if (!t) return;
     if (t.trim() !== (await db.meta.get('token'))) { snack('That token does not match'); return; }
     await lock.clearPin();
-    await choosePin();
+    await choosePattern();
     renderSettings();
   });
   // Away from the app for more than a minute: lock again.
