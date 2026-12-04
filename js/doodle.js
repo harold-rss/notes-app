@@ -47,7 +47,7 @@ function paperTile() {
 
 // Draw strokes onto a canvas whose bitmap is `px` pixels square.
 let inkLayer = null;
-function paint(canvas, strokes, px) {
+function paint(canvas, strokes, px, base) {
   if (!inkLayer || inkLayer.width !== px) {
     inkLayer = document.createElement('canvas');
     inkLayer.width = inkLayer.height = px;
@@ -83,6 +83,11 @@ function paint(canvas, strokes, px) {
   out.setTransform(1, 0, 0, 1, 0, 0);
   out.fillStyle = out.createPattern(paperTile(), 'repeat');
   out.fillRect(0, 0, px, px);
+  if (base) { // a picture being drawn on: fitted inside the square
+    const k2 = Math.min(px / base.width, px / base.height);
+    const w = base.width * k2, h = base.height * k2;
+    out.drawImage(base, (px - w) / 2, (px - h) / 2, w, h);
+  }
   out.drawImage(ink, 0, 0);
 }
 
@@ -168,8 +173,9 @@ export class Doodle {
   }
 
   // Call when the doodle screen opens.
-  reset() {
-    this.strokes = [];
+  reset(edit) {
+    this.strokes = edit?.strokes || []; // strokes of a doodle being edited
+    this.base = edit?.base || null;     // or a plain picture to draw on
     this.history = [];
     this.current = null;
     this.closePops();
@@ -245,15 +251,22 @@ export class Doodle {
     this.redraw();
   }
 
-  get isEmpty() { return !this.strokes.some((s) => !s.erase); }
+  get isEmpty() { return !this.base && !this.strokes.some((s) => !s.erase); }
+  get changed() { return this.history.length > 0; }
 
-  redraw() { paint(this.canvas, this.strokes, this.canvas.width); }
+  // Strokes for saving (points rounded to keep the file small).
+  toJSON() {
+    const r = (v) => Math.round(v * 10000) / 10000;
+    return this.strokes.map((s) => ({ ...s, pts: s.pts.map(([x, y]) => [r(x), r(y)]) }));
+  }
+
+  redraw() { paint(this.canvas, this.strokes, this.canvas.width, this.base); }
 
   // The whole square, drawn fresh at a fixed size (independent of the screen).
   toBlob() {
     const out = document.createElement('canvas');
     out.width = out.height = EXPORT;
-    paint(out, this.strokes, EXPORT);
+    paint(out, this.strokes, EXPORT, this.base);
     return new Promise((resolve) => out.toBlob(resolve, 'image/jpeg', 0.9));
   }
 }

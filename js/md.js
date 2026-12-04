@@ -82,3 +82,27 @@ export function toggleCheck(body, lineIndex) {
   lines[lineIndex] = lines[lineIndex].replace(/\[([ xX])\]/, (_, c) => (c === ' ' ? '[x]' : '[ ]'));
   return lines.join('\n');
 }
+
+// Edit mode hides markdown "code": checklist lines show as a box character and image lines as a
+// short photo marker. The saved file keeps normal markdown; these functions convert back and forth.
+const imgLines = new Map(); // marker text -> original "![alt](path)" line
+export function imgMarker(line) {
+  const m = line.match(/assets\/([^)\s]+)\)/);
+  const stem = (m ? m[1] : line).replace(/\.[^.]*$/, '').replace(/[^\w]/g, '').slice(0, 8);
+  const mark = `▣ photo ${stem}`;
+  imgLines.set(mark, line.trim());
+  return mark;
+}
+export function toEdit(body) {
+  return (body || '').split('\n').map((l) => {
+    if (/^\s*!\[[^\]]*\]\([^)]+\)\s*$/.test(l)) return imgMarker(l);
+    return l.replace(/^(\s*)[-*]\s+\[ \]\s?/, '$1☐ ').replace(/^(\s*)[-*]\s+\[[xX]\]\s?/, '$1☑ ');
+  }).join('\n');
+}
+export function fromEdit(text) {
+  return (text || '').split('\n').map((l) => {
+    const t = l.trim();
+    if (imgLines.has(t)) return imgLines.get(t);
+    return l.replace(/^(\s*)☐\s?/, '$1- [ ] ').replace(/^(\s*)☑\s?/, '$1- [x] ');
+  }).join('\n');
+}
