@@ -283,3 +283,29 @@ svg.bi { width: 16px; height: 16px; flex: none; }
 .folder-select .caret { width: 18px; height: 18px; color: var(--muted); flex: none; }
 .sheet-item .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sheet-item .count { color: var(--faint); font-size: 13px; }
+
+/* ---------- Lock ---------- */
+svg.lk { width: 15px; height: 15px; vertical-align: -2px; color: var(--muted); }
+.card-wrap.locked .t { display: flex; align-items: center; gap: 7px; }
+.card .flags svg.lk { width: 16px; height: 16px; }
+.lock-btn .shackle { transition: transform .2s; transform-origin: 16px 10.5px; }
+.lock-btn.open { color: var(--accent); }
+.lock-btn.open .shackle { transform: translateX(3px) rotate(28deg); }
+.sheet-item svg.lk { width: 22px; height: 22px; color: inherit; }
+.lock-actions { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 8px 0 4px; }
+
+.pinpad { padding: 4px 22px 10px; text-align: center; }
+.pinpad h4 { margin: 6px 0 2px; font-size: 18px; color: var(--text); text-transform: none; letter-spacing: 0; }
+.pin-sub { font-size: 13.5px; min-height: 20px; }
+.pin-dots { display: flex; justify-content: center; gap: 16px; margin: 18px 0 20px; }
+.pin-dots i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--muted); transition: background .12s, border-color .12s; }
+.pin-dots i.on { background: var(--accent); border-color: var(--accent); }
+.pin-dots.shake { animation: pinshake .4s; }
+.pin-dots.shake i { border-color: var(--danger); }
+@keyframes pinshake { 20%, 60% { transform: translateX(-9px); } 40%, 80% { transform: translateX(9px); } }
+.pin-keys { display: grid; grid-template-columns: repeat(3, 72px); gap: 12px 22px; justify-content: center; margin-bottom: 6px; }
+.pin-keys button { width: 72px; height: 72px; border-radius: 50%; background: var(--surface-2); font-size: 26px; font-weight: 500; display: grid; place-items: center; }
+.pin-keys button:active { background: var(--surface-3); }
+.pin-keys button svg { width: 26px; height: 26px; }
+.pin-keys button.fp { color: var(--accent); }
+@media (hover: hover) { .pin-keys button:hover { background: var(--surface-3); } }

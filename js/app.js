@@ -7,6 +7,7 @@ import { sync, onSyncStatus, connect, getConfig, assetUrl, addAsset } from './sy
 import { newId, nowIso, displayTitle, isEmpty, plainText, firstImage, assetName, fold } from './note.js';
 import { render, toggleCheck, markText } from './md.js';
 import { Doodle } from './doodle.js';
+import { lock } from './lock.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -30,6 +31,11 @@ const state = {
   shown: 0,
   list: [],
 };
+
+// A locked note is "hidden" until the lock is opened (PIN or fingerprint) on this device.
+const isHidden = (n) => n.locked && !lock.unlocked;
+const LOCK_ICON = '<svg viewBox="0 0 24 24" class="lk"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>';
+const FP_ICON = '<svg viewBox="0 0 24 24"><path d="M7 19c1.5-2 2-4.5 2-7a3 3 0 0 1 6 0c0 3-.5 5.5-1.5 8"/><path d="M4.5 15c.3-1 .5-2 .5-3a7 7 0 0 1 12.8-3.9"/><path d="M19 12c0 3-.4 5.5-1.3 7.5"/><path d="M12 12c0 3.5-.8 6.3-2.5 8.5"/></svg>';
 
 // ---------------------------------------------------------------- dates
 
@@ -227,6 +233,7 @@ function filtered() {
     if (state.filter === 'unfiled' && n.folder) continue;
     if (!['all', 'fav', 'unfiled'].includes(state.filter) && n.folder !== state.filter) continue;
     if (terms.length) {
+      if (isHidden(n)) continue; // search never looks inside locked notes
       const t = searchText(n);
       if (!terms.every((w) => t.includes(w))) continue;
     }
@@ -298,6 +305,7 @@ function openFolderSelect() {
 }
 
 function renderList() {
+  updateLockBtn();
   renderChips();
   const { list, terms } = filtered();
   state.list = list;
@@ -354,6 +362,7 @@ function snippet(n, terms) {
 }
 
 function cardHtml(n, terms) {
+  if (isHidden(n)) return lockedCardHtml(n);
   const title = displayTitle(n);
   const preview = plainText(n.body).slice(0, 90);
   const dateIso = state.sort === 'created' ? n.created : n.updated;
@@ -374,7 +383,20 @@ function cardHtml(n, terms) {
         ${snip ? `<div class="snip">${hl(snip)}</div>` : ''}
       </div>
       ${thumb ? `<img class="thumb" data-asset="${esc(thumb)}" alt="">` : ''}
-      <div class="flags">${n.dirty || n.deleted ? '<span class="unsynced" title="Not synced yet"></span>' : ''}${n.favourite ? '<svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>' : ''}</div>
+      <div class="flags">${n.locked ? LOCK_ICON : ''}${n.dirty || n.deleted ? '<span class="unsynced" title="Not synced yet"></span>' : ''}${n.favourite ? '<svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>' : ''}</div>
+    </div>
+  </div>`;
+}
+
+// A locked note in the list: no title, text or picture, just a padlock and its date/folder.
+function lockedCardHtml(n) {
+  const date = shortDate(state.sort === 'created' ? n.created : n.updated, n.date_approx);
+  const meta = [`<span>${date}</span>`];
+  if (n.folder && state.filter !== n.folder) meta.push(`<span class="fname">${branchMark(n.folder)}${esc(n.folder)}</span>`);
+  return `<div class="card-wrap locked" data-id="${esc(n.id)}">
+    <div class="swipe-bg"><span class="l"></span><span class="r"></span></div>
+    <div class="card" style="--fc:${folderColor(n.folder)}">
+      <div class="txt"><div class="t untitled">${LOCK_ICON} Locked note</div><div class="m">${meta.join(' · ')}</div></div>
     </div>
   </div>`;
 }
@@ -407,6 +429,7 @@ function setupListGestures() {
     wrap.dataset.swiped = '1';
     setTimeout(() => delete wrap.dataset.swiped, 50);
     const n = state.notes.get(wrap.dataset.id);
+    if (n && isHidden(n)) { card.style.transform = ''; snack('Unlock first'); return; }
     if (dx < -100 && n) {
       card.style.transform = 'translateX(-110%)';
       setTimeout(() => deleteNote(n), 180);
@@ -423,7 +446,10 @@ function setupListGestures() {
   list.addEventListener('pointercancel', end);
   list.addEventListener('click', (e) => {
     const wrap = e.target.closest('.card-wrap');
-    if (wrap && !wrap.dataset.swiped) go('note', { id: wrap.dataset.id });
+    if (!wrap || wrap.dataset.swiped) return;
+    const n = state.notes.get(wrap.dataset.id);
+    if (n && isHidden(n)) unlockNotes().then((ok) => { if (ok) { renderList(); go('note', { id: n.id }); } });
+    else go('note', { id: wrap.dataset.id });
   });
 }
 
@@ -436,7 +462,7 @@ function autoGrow(el) { el.style.height = 'auto'; el.style.height = el.scrollHei
 
 function openNote(id) {
   const n = state.notes.get(id);
-  if (!n) { history.replaceState({ screen: 'list' }, ''); route({ screen: 'list' }); return; }
+  if (!n || isHidden(n)) { history.replaceState({ screen: 'list' }, ''); route({ screen: 'list' }); return; }
   state.current = n;
   state.editing = false;
   fillNote();
@@ -726,7 +752,9 @@ function setupNoteScreen() {
     openSheet(`
       <button class="sheet-item" data-act="share"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>Share</button>
       <button class="sheet-item" data-act="copy"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>Copy text</button>
+      <button class="sheet-item" data-act="lock">${LOCK_ICON}${n.locked ? 'Remove lock' : 'Lock note'}</button>
       <button class="sheet-item danger" data-act="delete"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>Delete</button>`, async (act) => {
+      if (act === 'lock') afterClose = () => toggleNoteLock(n);
       const text = `${n.title ? n.title + '\n\n' : ''}${plainText(n.body) && n.body}`;
       if (act === 'share') {
         if (navigator.share) navigator.share({ title: displayTitle(n), text }).catch(() => {});
@@ -846,7 +874,11 @@ function openSheet(html, onAction, onOpen) {
 
 // Run something once the current sheet has fully closed (e.g. open a second sheet).
 let afterClose = null;
+let onSheetClose = null;
 function hideSheet() {
+  const closing = onSheetClose;
+  onSheetClose = null;
+  closing?.();
   $('#sheet').classList.add('hidden');
   $('#sheet-backdrop').classList.add('hidden');
   sheetHandler = null;
@@ -881,6 +913,145 @@ function snack(text, action, fn) {
   snackTimer = setTimeout(() => bar.classList.add('hidden'), action ? 5000 : 2200);
 }
 
+// ---------------------------------------------------------------- lock
+
+// Number pad in a sheet. Works by tapping or by typing digits on a PC keyboard.
+// verify(pin) may return false (wrong: shake and clear) or a value to finish with.
+// Resolves with that value, true after a fingerprint unlock, or null if closed.
+function pinPad({ title, sub = '', verify, bio = false }) {
+  return new Promise((resolve) => {
+    let pin = '', result = null, busy = false;
+    openSheet(`<div class="pinpad"><h4>${title}</h4><div class="pin-sub muted">${sub}</div>
+      <div class="pin-dots"><i></i><i></i><i></i><i></i></div>
+      <div class="pin-keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<button data-k="${k}">${k}</button>`).join('')}
+      ${bio ? `<button data-k="bio" class="fp" aria-label="Use fingerprint or face">${FP_ICON}</button>` : '<span></span>'}
+      <button data-k="0">0</button><button data-k="del" aria-label="Delete digit"><svg viewBox="0 0 24 24"><path d="M9 6h11v12H9l-5-6z"/><path d="M12 10l4 4M16 10l-4 4"/></svg></button></div></div>`, null, (sheet) => {
+      const box = sheet.querySelector('.pin-dots');
+      const dots = () => box.querySelectorAll('i').forEach((d, i) => d.classList.toggle('on', i < pin.length));
+      const press = async (k) => {
+        if (busy) return;
+        if (k === 'del') { pin = pin.slice(0, -1); dots(); return; }
+        if (k === 'bio') { busy = true; const ok = await lock.unlockWithBio(); busy = false; if (ok) { result = true; closeSheet(); } return; }
+        if (pin.length >= 4) return;
+        pin += k; dots();
+        if (pin.length < 4) return;
+        busy = true;
+        const r = verify ? await verify(pin) : pin;
+        busy = false;
+        if (r === false) { box.classList.add('shake'); setTimeout(() => { pin = ''; dots(); box.classList.remove('shake'); }, 420); return; }
+        result = r; closeSheet();
+      };
+      sheet.querySelector('.pin-keys').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) press(b.dataset.k); });
+      const keys = (e) => {
+        if (/^\d$/.test(e.key)) { e.preventDefault(); press(e.key); }
+        else if (e.key === 'Backspace') { e.preventDefault(); press('del'); }
+      };
+      document.addEventListener('keydown', keys);
+      document.activeElement?.blur();
+      onSheetClose = () => { document.removeEventListener('keydown', keys); setTimeout(() => resolve(result), 0); };
+      if (bio) setTimeout(() => press('bio'), 300); // ask for the fingerprint straight away
+    });
+  });
+}
+
+// Open the lock for this session. Returns true when open.
+async function unlockNotes() {
+  if (lock.unlocked) return true;
+  if (!(await lock.hasPin())) return choosePin('This device has no PIN yet. Choose one to open locked notes.');
+  const ok = await pinPad({ title: 'Enter PIN', sub: 'to open locked notes', verify: async (p) => (await lock.checkPin(p)) || false, bio: await lock.hasBio() });
+  if (ok) updateLockBtn();
+  return !!ok;
+}
+
+async function choosePin(sub = 'You type it to open locked notes on this device.') {
+  const first = await pinPad({ title: 'Choose a 4-digit PIN', sub });
+  if (!first) return false;
+  const again = await pinPad({ title: 'Type it again', sub: 'to make sure', verify: (p) => (p === first ? p : false) });
+  if (!again) return false;
+  await lock.setPin(first);
+  updateLockBtn();
+  if (!(await lock.hasBio()) && (await lock.bioAvailable())) snack('PIN set', 'Use fingerprint too', () => enableBio());
+  else snack('PIN set');
+  return true;
+}
+
+async function enableBio() {
+  try { await lock.enableBio(); snack('Fingerprint / face unlock is on'); } catch { snack('Could not turn on fingerprint here'); }
+  if (screen() === 'settings') renderSettings();
+}
+
+async function toggleNoteLock(n) {
+  if (!n.locked) {
+    if (!(await lock.hasPin()) && !(await choosePin())) return;
+    n.locked = true;
+    snack('Note locked');
+  } else {
+    n.locked = false;
+    snack('Lock removed');
+  }
+  await saveNote(n, { touch: false });
+  updateLockBtn();
+}
+
+// Padlock in the list header: shows when there are locked notes. Tap to open them,
+// or (while open) to lock them again.
+function updateLockBtn() {
+  const any = [...state.notes.values()].some((n) => n.locked && !n.deleted);
+  const b = $('#lock-btn');
+  b.classList.toggle('hidden', !any);
+  b.classList.toggle('open', lock.unlocked);
+  b.setAttribute('aria-label', lock.unlocked ? 'Lock notes again' : 'Open locked notes');
+  b.title = b.getAttribute('aria-label');
+}
+
+function relockNow() {
+  if (!lock.unlocked) return;
+  lock.relock();
+  updateLockBtn();
+  if (screen() === 'note' && state.current?.locked) history.back();
+  else if (screen() === 'list') renderList();
+}
+
+function renderLockSettings(hasPin, hasBio, bioOk) {
+  $('#lock-info').textContent = hasPin
+    ? `PIN is set on this device${hasBio ? ', fingerprint / face unlock on' : ''}. Locked notes lock again when the app is away for a minute.`
+    : 'No PIN yet. Lock a note (⋮ menu in a note) and you will be asked to choose one.';
+  $('#pin-change').textContent = hasPin ? 'Change PIN' : 'Set PIN';
+  $('#bio-toggle').classList.toggle('hidden', !hasPin || !bioOk);
+  $('#bio-toggle').textContent = hasBio ? 'Turn off fingerprint / face unlock' : 'Use fingerprint / face unlock';
+  $('#pin-forgot').classList.toggle('hidden', !hasPin);
+}
+
+function setupLock() {
+  $('#lock-btn').addEventListener('click', async () => {
+    if (lock.unlocked) { relockNow(); snack('Locked'); }
+    else if (await unlockNotes()) renderList();
+  });
+  $('#pin-change').addEventListener('click', async () => {
+    if ((await lock.hasPin()) && !(await pinPad({ title: 'Current PIN', verify: async (p) => (await lock.checkPin(p)) || false }))) return;
+    await choosePin();
+    renderSettings();
+  });
+  $('#bio-toggle').addEventListener('click', async () => {
+    if (await lock.hasBio()) { await lock.disableBio(); snack('Fingerprint / face unlock is off'); renderSettings(); }
+    else enableBio();
+  });
+  // Forgot the PIN: paste the GitHub token again to prove it's you, then choose a new PIN.
+  $('#pin-forgot').addEventListener('click', async () => {
+    const t = prompt('Forgot your PIN?\n\nPaste your GitHub token (the one this app uses) to choose a new PIN:');
+    if (!t) return;
+    if (t.trim() !== (await db.meta.get('token'))) { snack('That token does not match'); return; }
+    await lock.clearPin();
+    await choosePin();
+    renderSettings();
+  });
+  // Away from the app for more than a minute: lock again.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') lock.hiddenAt = Date.now();
+    else if (lock.hiddenAt && Date.now() - lock.hiddenAt > 60e3) relockNow();
+  });
+}
+
 // ---------------------------------------------------------------- settings
 
 async function renderSettings() {
@@ -891,6 +1062,7 @@ async function renderSettings() {
   $('#repo-input').value = cfg.repo;
   $('#connect-btn').textContent = cfg.token ? 'Save and sync' : 'Connect and download notes';
   const live = [...state.notes.values()].filter((n) => !n.deleted);
+  renderLockSettings(await lock.hasPin(), await lock.hasBio(), await lock.bioAvailable());
   $('#folder-admin').innerHTML = state.folders.map((f, i) => `<button class="folder-row" data-i="${i}"><span class="dot" style="background:${f.color}"></span><span class="name">${esc(f.name)}</span><span class="bname" style="color:${branchOf(f.branch)?.color || 'var(--faint)'}">${branchOf(f.branch)?.label || 'Unsorted'}</span><span class="n">${live.filter((n) => n.folder === f.name).length}</span></button>`).join('') || '<div class="muted">No folders yet.</div>';
   const waiting = [...state.notes.values()].filter((n) => n.dirty || n.deleted).length;
   const last = await db.meta.get('lastSync');
@@ -1010,6 +1182,7 @@ async function start() {
   setupDoodle();
   setupSettings();
   setupSheet();
+  setupLock();
 
   history.replaceState({ screen: 'list' }, '');
   route({ screen: 'list' });

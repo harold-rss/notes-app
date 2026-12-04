@@ -13,6 +13,8 @@ Live at https://harold-rss.github.io/notes-app/ (GitHub Pages, from `main`).
 - Branches: the five Lifebranch branches (AI, Theology, Aviation, Writing, Stewardship) are the
   `BRANCHES` list in js/app.js. Folders join one through `branch` in folders.json. PC: branch bar
   plus a folder strip that slides with the mouse wheel. Phone (<=700px): five icons and the dropdown.
+- Lock: `locked: true` in a note hides it (list, search, opening) until the PIN or fingerprint is
+  given; relocks after a minute away or via the header padlock. Privacy lock only, not encryption.
 
 ## Layout
 ```
@@ -25,6 +27,7 @@ js/github.js          GitHub git-data API client + git blob sha
 js/db.js              IndexedDB wrapper (notes, assets, meta)
 js/md.js              small markdown renderer (checklists, images, tags)
 js/doodle.js          drawing pad on textured charcoal, exports JPG
+js/lock.js            note lock: per-device PIN (PBKDF2 hash) + fingerprint/face (WebAuthn)
 sw.js                 offline cache of app files
 ```
 
