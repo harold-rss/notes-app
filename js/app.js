@@ -281,13 +281,11 @@ function renderChips() {
   renderPills(opts);
 }
 
-// PC only (hidden on phones by CSS): the folders of the current branch as a sideways strip.
-// The mouse wheel over the strip, or over the branch bar, slides it sideways.
+// PC only (hidden on phones by CSS): every folder of the current branch (or all folders) as
+// pills that wrap onto as many rows as needed, so all are visible at once.
 function renderPills(opts) {
   const folders = opts.filter((o) => !['all', 'fav'].includes(o.key));
   $('#pills').innerHTML = folders.map((o) => `<button class="chip ${state.filter === o.key ? 'active' : ''}" data-f="${esc(o.key)}" style="--fc:${o.color}"><span class="dot" style="background:${o.color}"></span>${branchMark(o.key)}${esc(o.label)}<span class="n">${o.n}</span></button>`).join('');
-  const act = $('#pills .active');
-  if (act) act.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 function openFolderSelect() {
@@ -1127,7 +1125,6 @@ function setupList() {
     localStorage.setItem('branch', state.branch);
     if (state.branch && !['all', 'fav'].includes(state.filter) && folderBranch(state.filter) !== state.branch) state.filter = 'all';
     renderList();
-    $('#pills').scrollLeft = 0;
     window.scrollTo({ top: 0 });
   });
   $('#pills').addEventListener('click', (e) => {
@@ -1137,15 +1134,6 @@ function setupList() {
     renderList();
     window.scrollTo({ top: 0 });
   });
-  // Mouse wheel over the branch bar or the folder strip slides the folders sideways.
-  const slide = (e) => {
-    const strip = $('#pills');
-    if (strip.scrollWidth <= strip.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-    e.preventDefault();
-    strip.scrollBy({ left: e.deltaY * (e.deltaMode === 1 ? 30 : 1.2), behavior: 'smooth' });
-  };
-  $('#branches').addEventListener('wheel', slide, { passive: false });
-  $('#pills').addEventListener('wheel', slide, { passive: false });
   $('#sort-btn').addEventListener('click', () => {
     state.sort = state.sort === 'updated' ? 'created' : 'updated';
     localStorage.setItem('sort', state.sort);
