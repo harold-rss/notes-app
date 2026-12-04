@@ -283,9 +283,13 @@ function renderChips() {
 
 // PC only (hidden on phones by CSS): every folder of the current branch (or all folders) as
 // pills that wrap onto as many rows as needed, so all are visible at once.
+// PC: one block of pills filling the whole width: All notes, Favourites, every folder,
+// Unfiled, then "+ New" and the sort switch at the end. (Phones use the dropdown instead.)
 function renderPills(opts) {
-  const folders = opts.filter((o) => !['all', 'fav'].includes(o.key));
-  $('#pills').innerHTML = folders.map((o) => `<button class="chip ${state.filter === o.key ? 'active' : ''}" data-f="${esc(o.key)}" style="--fc:${o.color}"><span class="dot" style="background:${o.color}"></span>${branchMark(o.key)}${esc(o.label)}<span class="n">${o.n}</span></button>`).join('');
+  const pill = (o) => `<button class="chip ${o.key === 'all' ? 'all-pill ' : ''}${state.filter === o.key ? 'active' : ''}" data-f="${esc(o.key)}" style="--fc:${o.color}"><span class="dot" style="background:${o.color}"></span>${branchMark(o.key)}${esc(o.label)}<span class="n">${o.n}</span></button>`;
+  $('#pills').innerHTML = opts.map(pill).join('')
+    + '<button class="chip new-pill" data-new="1" title="New folder"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New</button>'
+    + `<button class="text-btn sort-pill" data-sort="1">Sort: ${state.sort === 'updated' ? 'edited' : 'created'}</button>`;
 }
 
 function openFolderSelect() {
@@ -1164,6 +1168,8 @@ function setupList() {
     window.scrollTo({ top: 0 });
   });
   $('#pills').addEventListener('click', (e) => {
+    if (e.target.closest('[data-sort]')) { $('#sort-btn').click(); return; }
+    if (e.target.closest('[data-new]')) { folderEditor(null, (name) => { state.filter = name; }); return; }
     const b = e.target.closest('[data-f]');
     if (!b) return;
     state.filter = state.filter === b.dataset.f ? 'all' : b.dataset.f;

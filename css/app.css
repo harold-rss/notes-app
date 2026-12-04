@@ -252,11 +252,13 @@ svg.bi { width: 16px; height: 16px; flex: none; }
 .branch-pick button.active { background: color-mix(in srgb, var(--bc) 26%, var(--surface-3)); color: var(--text); font-weight: 600; }
 .folder-row .bname { font-size: 12.5px; margin-left: auto; margin-right: 10px; }
 
-/* Folder pills beside the dropdown (PC): all of them, wrapping onto more rows. */
-.list-tools { align-items: flex-start; flex-wrap: wrap; }
-.list-tools .chips { flex: none; }
-.list-tools #sort-btn, .list-tools #result-info { margin-top: 10px; }
-.pills { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0 2px 6px; }
+/* PC: the dropdown and sort button make way for one block of pills across the full width. */
+.list-tools .chips, .list-tools #sort-btn { display: none; }
+.pills { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.pills .all-pill { font-weight: 600; color: var(--text); }
+.pills .new-pill { color: var(--faint); background: none; border: 1.5px dashed var(--border); }
+.pills .new-pill svg { width: 16px; height: 16px; }
+.pills .sort-pill { margin-left: auto; align-self: center; padding: 0 6px; }
 .pills .chip { border: 1.5px solid transparent; transition: border-color .15s, background .15s; }
 .pills .chip:hover { border-color: var(--fc); color: var(--text); }
 .pills .chip.active { background: color-mix(in srgb, var(--fc) 30%, var(--surface-3)); color: var(--text); border-color: var(--fc); }
@@ -268,9 +270,8 @@ svg.bi { width: 16px; height: 16px; flex: none; }
   .branches button .bl { display: none; }
   .branches button svg.bi { width: 24px; height: 24px; }
   .pills { display: none; }
-  .list-tools { align-items: center; flex-wrap: nowrap; }
-  .list-tools .chips { flex: 1; }
-  .list-tools #sort-btn, .list-tools #result-info { margin-top: 0; }
+  .list-tools .chips { display: block; flex: 1; }
+  .list-tools #sort-btn { display: inline-block; }
 }
 
 /* ---------- folder dropdown ---------- */

@@ -12,7 +12,7 @@ Live at https://harold-rss.github.io/notes-app/ (GitHub Pages, from `main`).
 - The note file format is shared with `harold-rss/notes`. Change both together.
 - Branches: the five Lifebranch branches (AI, Theology, Aviation, Writing, Stewardship) are the
   `BRANCHES` list in js/app.js. Folders join one through `branch` in folders.json. PC: branch bar
-  plus all folders as pills that wrap onto more rows. Phone (<=700px): five icons and the dropdown.
+  plus one full-width block of pills (All notes, Favourites, folders, Unfiled, + New, sort). Phone (<=700px): five icons and the dropdown.
 - Lock: `locked: true` in a note hides it (list, search, opening) until the drawn pattern (8 dots) or fingerprint is
   given; relocks after a minute away or via the header padlock. Privacy lock only, not encryption.
 
