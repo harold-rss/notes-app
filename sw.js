@@ -1,6 +1,6 @@
 // Service worker: keeps a copy of the app's own files so it opens offline.
 // Bump VERSION whenever app files change so phones pick up the update.
-const VERSION = 'notes-v6';
+const VERSION = 'notes-v7';
 const FILES = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/db.js', 'js/note.js', 'js/github.js', 'js/sync.js', 'js/md.js', 'js/doodle.js',

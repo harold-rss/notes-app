@@ -232,14 +232,48 @@ a { color: var(--accent); }
 }
 .snackbar span { flex: 1; }
 
-/* ---------- Personal / Work spaces ---------- */
-svg.bc { width: 14px; height: 14px; flex: none; vertical-align: -2px; margin-right: 4px; color: #f0a56b; }
-.spaces, .space-pick { display: flex; gap: 4px; margin: 6px 16px 2px; padding: 4px; background: var(--surface); border-radius: 14px; }
-.spaces button, .space-pick button { flex: 1; height: 34px; border-radius: 10px; color: var(--muted); font-size: 14px; display: inline-flex; align-items: center; justify-content: center; }
-.spaces button.active, .space-pick button.active { background: var(--surface-3); color: var(--text); font-weight: 600; }
-.space-pick { margin: 0 22px 12px; background: var(--bg); }
-.sheet h4.work-h { display: flex; align-items: center; margin-top: 14px; }
-.chip svg.bc { margin-right: -2px; }
+/* ---------- Branches (the five Lifebranch branches) ---------- */
+.branches { display: flex; gap: 6px; margin: 6px 16px 2px; padding: 4px; background: var(--surface); border-radius: 14px; }
+.branches button {
+  flex: 1; min-width: 0; height: 40px; border-radius: 10px; color: var(--muted); font-size: 14px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: background .15s, color .15s;
+}
+.branches button svg.bi { width: 20px; height: 20px; color: var(--bc); flex: none; }
+.branches button .bl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.branches button:hover { color: var(--text); background: color-mix(in srgb, var(--bc) 12%, transparent); }
+.branches button.active { background: color-mix(in srgb, var(--bc) 26%, var(--surface-3)); color: var(--text); font-weight: 600; box-shadow: inset 0 -3px 0 var(--bc); }
+svg.bi { width: 16px; height: 16px; flex: none; }
+.bmark { display: inline-flex; margin-right: 2px; }
+.bmark svg.bi { width: 13px; height: 13px; }
+.sheet h4.branch-h { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.branch-pick { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 0 22px 12px; padding: 4px; background: var(--bg); border-radius: 14px; }
+.branch-pick button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 2px; border-radius: 10px; color: var(--muted); font-size: 11.5px; }
+.branch-pick button svg.bi { width: 20px; height: 20px; color: var(--bc); }
+.branch-pick button.active { background: color-mix(in srgb, var(--bc) 26%, var(--surface-3)); color: var(--text); font-weight: 600; }
+.folder-row .bname { font-size: 12.5px; margin-left: auto; margin-right: 10px; }
+
+/* Folder strip beside the dropdown (PC). Slides sideways with the mouse wheel. */
+.list-tools .chips { flex: none; }
+.pills {
+  flex: 1; min-width: 0; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 0;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 28px), transparent 100%);
+          mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 28px), transparent 100%);
+  padding-left: 6px; padding-right: 22px;
+}
+.pills::-webkit-scrollbar { display: none; }
+.pills .chip { border: 1.5px solid transparent; transition: border-color .15s, background .15s; }
+.pills .chip:hover { border-color: var(--fc); color: var(--text); }
+.pills .chip.active { background: color-mix(in srgb, var(--fc) 30%, var(--surface-3)); color: var(--text); border-color: var(--fc); }
+.pills .chip.active .n { color: var(--muted); opacity: 1; }
+
+/* Phones: five icons only, and the folder dropdown alone (no strip). */
+@media (max-width: 700px) {
+  .branches button { height: 44px; }
+  .branches button .bl { display: none; }
+  .branches button svg.bi { width: 24px; height: 24px; }
+  .pills { display: none; }
+  .list-tools .chips { flex: 1; }
+}
 
 /* ---------- folder dropdown ---------- */
 .folder-select { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; height: 38px; padding: 0 10px 0 14px; border-radius: 19px; background: var(--surface); font-size: 15px; }

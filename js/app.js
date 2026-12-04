@@ -24,7 +24,7 @@ const state = {
   filter: 'all',         // 'all' | 'fav' | 'unfiled' | folder name
   query: '',
   sort: localStorage.getItem('sort') || 'updated',
-  space: localStorage.getItem('space') || 'all', // 'all' | 'personal' | 'work'
+  branch: localStorage.getItem('branch') || '', // '' = all branches, else a BRANCHES key
   current: null,         // note being viewed/edited
   editing: false,
   shown: 0,
@@ -61,21 +61,23 @@ async function loadAll() {
   state.folders = (await db.meta.get('folders')) || [];
 }
 
-const BRIEFCASE = '<svg class="bc" viewBox="0 0 24 24" aria-label="Work"><rect x="3.5" y="7.5" width="17" height="12" rx="2.5"/><path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5M3.5 13h17"/></svg>';
-const isWork = (name) => !!name && state.folders.find((f) => f.name === name)?.space === 'work';
-const noteSpace = (n) => (isWork(n.folder) ? 'work' : 'personal');
-const inSpace = (n) => state.space === 'all' || noteSpace(n) === state.space;
-
-// Notes made in the Work space without a folder go to a "Work" folder.
-async function ensureWorkFolder() {
-  let f = state.folders.find((x) => x.space === 'work' && x.name === 'Work');
-  if (!f) {
-    f = { name: 'Work', color: unusedColor(), space: 'work' };
-    state.folders.push(f);
-    await saveFolders();
-  }
-  return f.name;
-}
+// The five main branches, the same as Lifebranch (same colours). Every folder sits under one
+// branch via its `branch` key in folders.json; a folder without one is "unsorted" and only
+// shows under All. Claude sorts unsorted notes and folders into branches.
+const ico = (d) => `<svg class="bi" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const BRANCHES = [
+  { key: 'ai', label: 'AI', color: '#5b8def', icon: ico('<rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5M10 10h4v4h-4z"/>') },
+  { key: 'theology', label: 'Theology', color: '#e0705a', icon: ico('<path d="M12 2.5v19M6.5 8h11"/>') },
+  { key: 'aviation', label: 'Aviation', color: '#2aa898', icon: ico('<path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/>') },
+  { key: 'writing', label: 'Writing', color: '#9b7be8', icon: ico('<path d="M12 20.5h8.5"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>') },
+  { key: 'stewardship', label: 'Stewardship', color: '#4fae5c', icon: ico('<path d="M12 21v-9"/><path d="M12 12C12 7.5 8.5 5 4 5c0 4.5 3.5 7 8 7z"/><path d="M12 14.5c0-4 3-6.5 8-6.5 0 4-3 6.5-8 6.5z"/>') },
+];
+const branchOf = (key) => BRANCHES.find((b) => b.key === key);
+const folderBranch = (name) => (name && state.folders.find((f) => f.name === name)?.branch) || '';
+const inBranch = (n) => !state.branch || folderBranch(n.folder) === state.branch;
+const branchFolders = (key) => state.folders.filter((f) => (f.branch || '') === key);
+// Small branch icon in the folder's branch colour, shown beside folder names in the All view.
+const branchMark = (name) => { const b = branchOf(folderBranch(name)); return b && !state.branch ? `<span class="bmark" style="color:${b.color}">${b.icon}</span>` : ''; };
 
 function folderColor(name) {
   return state.folders.find((f) => f.name === name)?.color || (name ? '#8eaaa6' : 'transparent');
@@ -220,7 +222,7 @@ function filtered() {
   const terms = fold(state.query).split(/\s+/).filter(Boolean);
   const out = [];
   for (const n of state.notes.values()) {
-    if (n.deleted || !inSpace(n)) continue;
+    if (n.deleted || !inBranch(n)) continue;
     if (state.filter === 'fav' && !n.favourite) continue;
     if (state.filter === 'unfiled' && n.folder) continue;
     if (!['all', 'fav', 'unfiled'].includes(state.filter) && n.folder !== state.filter) continue;
@@ -236,17 +238,29 @@ function filtered() {
 }
 
 // Folder picker for the list: one button showing the current folder; tap opens a list.
+// On a PC the branch's folders also show as pills beside it (see renderPills).
 function folderOptions() {
-  const live = [...state.notes.values()].filter((n) => !n.deleted && inSpace(n));
+  const live = [...state.notes.values()].filter((n) => !n.deleted && inBranch(n));
   const count = (fn) => live.filter(fn).length;
-  const names = state.folders.filter((f) => state.space === 'all' || (f.space || 'personal') === state.space).map((f) => f.name);
-  for (const n of live) if (n.folder && !names.includes(n.folder)) names.push(n.folder);
+  const b = branchOf(state.branch);
+  const names = (b ? branchFolders(b.key) : sortedFolders()).map((f) => f.name);
+  if (!b) for (const n of live) if (n.folder && !names.includes(n.folder)) names.push(n.folder);
   return [
-    { key: 'all', label: state.space === 'all' ? 'All notes' : `All ${state.space}`, n: live.length, color: 'var(--accent)' },
+    { key: 'all', label: b ? `All ${b.label}` : 'All notes', n: live.length, color: b ? b.color : 'var(--accent)' },
     { key: 'fav', label: '★ Favourites', n: count((n) => n.favourite), color: '#f2c94c' },
-    ...names.map((name) => ({ key: name, label: name, n: count((n) => n.folder === name), color: folderColor(name), work: isWork(name) })),
-    ...(state.space !== 'work' ? [{ key: 'unfiled', label: 'Unfiled', n: count((n) => !n.folder), color: 'var(--faint)' }] : []),
+    ...names.map((name) => ({ key: name, label: name, n: count((n) => n.folder === name), color: folderColor(name) })),
+    ...(!b ? [{ key: 'unfiled', label: 'Unfiled', n: count((n) => !n.folder), color: 'var(--faint)' }] : []),
   ];
+}
+
+// Folders in branch order (AI, Theology, …), unsorted ones last; folders.json order within a branch.
+function sortedFolders() {
+  const rank = (f) => { const i = BRANCHES.findIndex((b) => b.key === f.branch); return i < 0 ? 99 : i; };
+  return state.folders.map((f, i) => [f, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((x) => x[0]);
+}
+
+function renderBranches() {
+  $('#branches').innerHTML = BRANCHES.map((b) => `<button data-branch="${b.key}" class="${state.branch === b.key ? 'active' : ''}" style="--bc:${b.color}" aria-pressed="${state.branch === b.key}" title="${b.label}">${b.icon}<span class="bl">${b.label}</span></button>`).join('');
 }
 
 function renderChips() {
@@ -254,14 +268,24 @@ function renderChips() {
   if (!opts.some((o) => o.key === state.filter)) state.filter = 'all';
   const cur = opts.find((o) => o.key === state.filter);
   $('#chips').innerHTML = `<button id="folder-select" class="folder-select">
-    <span class="dot" style="background:${cur.color}"></span>${cur.work && state.space !== 'work' ? BRIEFCASE : ''}<span class="name">${esc(cur.label)}</span>
+    <span class="dot" style="background:${cur.color}"></span>${branchMark(cur.key)}<span class="name">${esc(cur.label)}</span>
     <span class="n">${cur.n}</span><svg viewBox="0 0 24 24" class="caret"><path d="M7 10l5 5 5-5"/></svg></button>`;
-  document.querySelectorAll('#spaces button').forEach((b) => b.classList.toggle('active', b.dataset.space === state.space));
+  renderBranches();
+  renderPills(opts);
+}
+
+// PC only (hidden on phones by CSS): the folders of the current branch as a sideways strip.
+// The mouse wheel over the strip, or over the branch bar, slides it sideways.
+function renderPills(opts) {
+  const folders = opts.filter((o) => !['all', 'fav'].includes(o.key));
+  $('#pills').innerHTML = folders.map((o) => `<button class="chip ${state.filter === o.key ? 'active' : ''}" data-f="${esc(o.key)}" style="--fc:${o.color}"><span class="dot" style="background:${o.color}"></span>${branchMark(o.key)}${esc(o.label)}<span class="n">${o.n}</span></button>`).join('');
+  const act = $('#pills .active');
+  if (act) act.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 function openFolderSelect() {
   const opts = folderOptions();
-  const row = (o) => `<button class="sheet-item ${state.filter === o.key ? 'selected' : ''}" data-act="${esc(o.key)}"><span class="dot" style="background:${o.color}"></span>${o.work && state.space !== 'work' ? BRIEFCASE : ''}<span class="grow">${esc(o.label)}</span><span class="count">${o.n}</span></button>`;
+  const row = (o) => `<button class="sheet-item ${state.filter === o.key ? 'selected' : ''}" data-act="${esc(o.key)}"><span class="dot" style="background:${o.color}"></span>${branchMark(o.key)}<span class="grow">${esc(o.label)}</span><span class="count">${o.n}</span></button>`;
   const fixed = opts.filter((o) => ['all', 'fav'].includes(o.key));
   const folders = opts.filter((o) => !['all', 'fav'].includes(o.key));
   openSheet(`${fixed.map(row).join('')}<h4>Folders</h4>${folders.map(row).join('')}
@@ -279,7 +303,7 @@ function renderList() {
   state.list = list;
   state.terms = terms;
   state.shown = 0;
-  const heading = state.filter === 'all' ? { all: 'Notes', personal: 'Personal', work: 'Work' }[state.space] : state.filter === 'fav' ? 'Favourites' : state.filter === 'unfiled' ? 'Unfiled' : state.filter;
+  const heading = state.filter === 'all' ? (branchOf(state.branch)?.label || 'Notes') : state.filter === 'fav' ? 'Favourites' : state.filter === 'unfiled' ? 'Unfiled' : state.filter;
   $('#list-heading').textContent = heading;
   $('#list-count').textContent = `${list.length} note${list.length === 1 ? '' : 's'}`;
   $('#result-info').textContent = state.query ? `Found ${list.length}` : '';
@@ -339,7 +363,7 @@ function cardHtml(n, terms) {
   const hl = (s) => markText(esc(s), terms);
   const snip = snippet(n, terms);
   const meta = [`<span>${date}</span>`];
-  if (n.folder && state.filter !== n.folder) meta.push(`<span class="fname">${isWork(n.folder) ? BRIEFCASE : ''}${esc(n.folder)}</span>`);
+  if (n.folder && state.filter !== n.folder) meta.push(`<span class="fname">${branchMark(n.folder)}${esc(n.folder)}</span>`);
   if (!snip && preview && (n.title || '').trim()) meta.push(`<span>${esc(preview)}</span>`);
   return `<div class="card-wrap" data-id="${esc(n.id)}">
     <div class="swipe-bg"><span class="l">${n.favourite ? 'Unfavourite' : 'Favourite'}</span><span class="r">Delete</span></div>
@@ -459,7 +483,7 @@ function renderFolderChip() {
   const n = state.current;
   const chip = $('#folder-chip');
   chip.querySelector('.dot').style.background = n.folder ? folderColor(n.folder) : 'var(--faint)';
-  chip.querySelector('.name').innerHTML = (isWork(n.folder) ? BRIEFCASE : '') + esc(n.folder || 'No folder');
+  chip.querySelector('.name').innerHTML = esc(n.folder || 'No folder');
 }
 
 function renderView() {
@@ -741,10 +765,11 @@ async function saveFolders() {
 
 function pickFolder(n) {
   const item = (f) => `<button class="sheet-item ${n.folder === f.name ? 'selected' : ''}" data-act="${esc(f.name)}"><span class="dot" style="background:${f.color}"></span>${esc(f.label || f.name)}</button>`;
-  const personal = state.folders.filter((f) => f.space !== 'work');
-  const work = state.folders.filter((f) => f.space === 'work');
-  openSheet(`<h4>Personal</h4>${item({ name: '', color: 'var(--faint)', label: 'No folder' })}${personal.map(item).join('')}
-    ${work.length ? `<h4 class="work-h">${BRIEFCASE}Work</h4>${work.map(item).join('')}` : ''}
+  const groups = BRANCHES.map((b) => [b, branchFolders(b.key)]).filter(([, fs]) => fs.length);
+  const loose = state.folders.filter((f) => !branchOf(f.branch));
+  openSheet(`${item({ name: '', color: 'var(--faint)', label: 'No folder (Claude sorts it later)' })}
+    ${groups.map(([b, fs]) => `<h4 class="branch-h" style="color:${b.color}">${b.icon}${b.label}</h4>${fs.map(item).join('')}`).join('')}
+    ${loose.length ? `<h4>Unsorted</h4>${loose.map(item).join('')}` : ''}
     <button class="sheet-item" data-act="__new"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New folder</button>`, async (act) => {
     if (act === '__new') { afterClose = () => folderEditor(null, (name) => { n.folder = name; saveNote(n, { touch: false }); renderFolderChip(); }); return; }
     n.folder = act;
@@ -756,11 +781,11 @@ function pickFolder(n) {
 // Create (folder = null) or edit a folder: name, colour, delete.
 function folderEditor(folder, onCreated) {
   let color = folder?.color || unusedColor();
-  let space = folder?.space || (state.space === 'work' ? 'work' : 'personal');
+  let branch = folder ? folder.branch || '' : state.branch || 'ai';
   openSheet(`<h4>${folder ? 'Edit folder' : 'New folder'}</h4>
     <input class="sheet-input" id="folder-name" value="${esc(folder?.name || '')}" placeholder="Folder name" maxlength="40">
     <div class="colors">${PALETTE.map((c) => `<button data-color="${c}" style="background:${c}" class="${c === color ? 'active' : ''}${state.folders.some((f) => f.color === c && f !== folder) ? ' used' : ''}"></button>`).join('')}</div>
-    <div class="space-pick"><button data-space="personal" class="${space === 'personal' ? 'active' : ''}">Personal</button><button data-space="work" class="${space === 'work' ? 'active' : ''}">${BRIEFCASE}Work</button></div>
+    <div class="branch-pick">${BRANCHES.map((b) => `<button data-branch="${b.key}" style="--bc:${b.color}" class="${branch === b.key ? 'active' : ''}">${b.icon}<span>${b.label}</span></button>`).join('')}</div>
     <div class="sheet-actions">${folder ? '<button class="text-btn" data-act="delete" style="color:var(--danger)">Delete folder</button><span class="spacer"></span>' : ''}<button class="done-btn" data-act="save">${folder ? 'Save' : 'Create'}</button></div>`,
   async (act) => {
     const name = $('#folder-name').value.trim().replace(/[\r\n]/g, ' ');
@@ -779,9 +804,10 @@ function folderEditor(folder, onCreated) {
         }
         folder.name = name;
         folder.color = color;
-        folder.space = space;
+        folder.branch = branch;
+        delete folder.space;
       } else {
-        if (!state.folders.some((f) => f.name === name)) state.folders.push({ name, color, space });
+        if (!state.folders.some((f) => f.name === name)) state.folders.push({ name, color, branch });
         onCreated?.(name);
       }
     }
@@ -795,11 +821,11 @@ function folderEditor(folder, onCreated) {
       color = b.dataset.color;
       sheet.querySelectorAll('.colors button').forEach((x) => x.classList.toggle('active', x === b));
     });
-    sheet.querySelector('.space-pick').addEventListener('click', (e) => {
+    sheet.querySelector('.branch-pick').addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b) return;
-      space = b.dataset.space;
-      sheet.querySelectorAll('.space-pick button').forEach((x) => x.classList.toggle('active', x === b));
+      branch = branch === b.dataset.branch ? '' : b.dataset.branch; // tap again: no branch
+      sheet.querySelectorAll('.branch-pick button').forEach((x) => x.classList.toggle('active', x.dataset.branch === branch));
     });
     if (!folder) setTimeout(() => $('#folder-name').focus(), 100);
   });
@@ -865,7 +891,7 @@ async function renderSettings() {
   $('#repo-input').value = cfg.repo;
   $('#connect-btn').textContent = cfg.token ? 'Save and sync' : 'Connect and download notes';
   const live = [...state.notes.values()].filter((n) => !n.deleted);
-  $('#folder-admin').innerHTML = state.folders.map((f, i) => `<button class="folder-row" data-i="${i}"><span class="dot" style="background:${f.color}"></span><span class="name">${f.space === 'work' ? BRIEFCASE : ''}${esc(f.name)}</span><span class="n">${live.filter((n) => n.folder === f.name).length}</span></button>`).join('') || '<div class="muted">No folders yet.</div>';
+  $('#folder-admin').innerHTML = state.folders.map((f, i) => `<button class="folder-row" data-i="${i}"><span class="dot" style="background:${f.color}"></span><span class="name">${esc(f.name)}</span><span class="bname" style="color:${branchOf(f.branch)?.color || 'var(--faint)'}">${branchOf(f.branch)?.label || 'Unsorted'}</span><span class="n">${live.filter((n) => n.folder === f.name).length}</span></button>`).join('') || '<div class="muted">No folders yet.</div>';
   const waiting = [...state.notes.values()].filter((n) => n.dirty || n.deleted).length;
   const last = await db.meta.get('lastSync');
   $('#device-info').innerHTML = `${live.length} notes on this device · ${waiting} waiting to sync<br>Last sync: ${last ? longDate(nowIso(new Date(last))) : 'never'}`;
@@ -921,17 +947,33 @@ function setupList() {
   });
   $('#search-clear').addEventListener('click', () => { search.value = ''; state.query = ''; $('#search-clear').classList.add('hidden'); renderList(); search.focus(); });
   $('#chips').addEventListener('click', (e) => { if (e.target.closest('#folder-select')) openFolderSelect(); });
-  $('#spaces').addEventListener('click', (e) => {
+  // Branch bar: tap a branch to show only its notes; tap it again to show everything.
+  $('#branches').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    state.space = b.dataset.space;
-    localStorage.setItem('space', state.space);
-    const f = state.folders.find((x) => x.name === state.filter);
-    if (f && state.space !== 'all' && (f.space || 'personal') !== state.space) state.filter = 'all';
-    if (state.space === 'work' && state.filter === 'unfiled') state.filter = 'all';
+    state.branch = state.branch === b.dataset.branch ? '' : b.dataset.branch;
+    localStorage.setItem('branch', state.branch);
+    if (state.branch && !['all', 'fav'].includes(state.filter) && folderBranch(state.filter) !== state.branch) state.filter = 'all';
+    renderList();
+    $('#pills').scrollLeft = 0;
+    window.scrollTo({ top: 0 });
+  });
+  $('#pills').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-f]');
+    if (!b) return;
+    state.filter = state.filter === b.dataset.f ? 'all' : b.dataset.f;
     renderList();
     window.scrollTo({ top: 0 });
   });
+  // Mouse wheel over the branch bar or the folder strip slides the folders sideways.
+  const slide = (e) => {
+    const strip = $('#pills');
+    if (strip.scrollWidth <= strip.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    strip.scrollBy({ left: e.deltaY * (e.deltaMode === 1 ? 30 : 1.2), behavior: 'smooth' });
+  };
+  $('#branches').addEventListener('wheel', slide, { passive: false });
+  $('#pills').addEventListener('wheel', slide, { passive: false });
   $('#sort-btn').addEventListener('click', () => {
     state.sort = state.sort === 'updated' ? 'created' : 'updated';
     localStorage.setItem('sort', state.sort);
@@ -944,7 +986,8 @@ function setupList() {
   $('#fab').addEventListener('click', async () => {
     const now = nowIso();
     const isFolder = !['all', 'fav', 'unfiled'].includes(state.filter);
-    const folder = isFolder ? state.filter : state.space === 'work' ? await ensureWorkFolder() : '';
+    // In a branch with no folder picked, a new note goes to that branch's first folder.
+    const folder = isFolder ? state.filter : branchFolders(state.branch)[0]?.name || '';
     const n = { id: newId(), title: '', body: '', folder, created: now, updated: now,
       favourite: state.filter === 'fav', source: 'app', date_approx: false, path: null, sha: null, dirty: true, deleted: false, rev: 1 };
     state.notes.set(n.id, n);

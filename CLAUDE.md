@@ -10,6 +10,9 @@ Live at https://harold-rss.github.io/notes-app/ (GitHub Pages, from `main`).
 - Personal repo: Claude may merge its own branches into `main`.
 - **Bump `VERSION` in `sw.js` on every change** to app files, or phones keep the old version.
 - The note file format is shared with `harold-rss/notes`. Change both together.
+- Branches: the five Lifebranch branches (AI, Theology, Aviation, Writing, Stewardship) are the
+  `BRANCHES` list in js/app.js. Folders join one through `branch` in folders.json. PC: branch bar
+  plus a folder strip that slides with the mouse wheel. Phone (<=700px): five icons and the dropdown.
 
 ## Layout
 ```
