@@ -473,12 +473,12 @@ function autoGrow(el) {
 }
 
 // Where the cursor is on screen: measured with a hidden copy of the text up to the cursor.
-function caretBox(el, pos = el.selectionEnd) {
+function caretBox(el) {
   const cs = getComputedStyle(el);
   const d = document.createElement('div');
   for (const p of ['width', 'fontSize', 'fontFamily', 'fontWeight', 'lineHeight', 'letterSpacing']) d.style[p] = cs[p];
   d.style.cssText += ';position:absolute;visibility:hidden;left:-9999px;top:0;white-space:pre-wrap;overflow-wrap:break-word;padding:0;box-sizing:border-box';
-  d.textContent = el.value.slice(0, pos);
+  d.textContent = el.value.slice(0, el.selectionEnd);
   const s = document.createElement('span');
   s.textContent = '\u200b';
   d.appendChild(s);
@@ -508,25 +508,12 @@ function centerCaret(el) {
   const visible = Math.min(window.innerHeight, window.visualViewport?.height || Infinity, $('#edit-toolbar').getBoundingClientRect().top);
   window.scrollBy(0, top + h / 2 - visible / 2);
 }
-// Text position at a height on screen (the start of the line there), so editing starts where
-// you were reading instead of at the end of the note.
-function offsetAtY(el, clientY) {
-  const y = clientY - el.getBoundingClientRect().top;
-  let lo = 0, hi = el.value.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    const b = caretBox(el, mid);
-    if (b.y + b.h > y) hi = mid; else lo = mid + 1;
-  }
-  return lo;
-}
-// at: a height on screen (tap point), or omitted for the middle of the screen.
-function startEditing(at) {
+// Editing always starts with the cursor at the end of the note.
+function startEditing() {
   if (!state.editing) setEditing(true);
   const el = bodyEl();
   autoGrow(el);
-  const mid = Math.min(window.innerHeight, $('#edit-toolbar').getBoundingClientRect().top) / 2;
-  const pos = offsetAtY(el, at ?? mid);
+  const pos = el.value.length;
   el.focus({ preventScroll: true });
   el.setSelectionRange(pos, pos);
   const again = () => requestAnimationFrame(() => centerCaret(el));
@@ -820,7 +807,7 @@ function setupNoteScreen() {
     const pic = e.target.closest('img');
     if (pic) { openLightbox(pic); return; } // a picture opens big; it does not switch to editing
     if (e.target.closest('.media')) return; // audio / video players
-    startEditing(e.clientY);
+    startEditing();
   });
 
   $('#edit-toolbar').addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); }); // keep keyboard open
