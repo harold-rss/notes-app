@@ -178,7 +178,8 @@ a { color: var(--accent); }
 .doodle-tools { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 12px 10px calc(14px + var(--safe-bottom)); }
 .doodle-colors, .doodle-sizes { display: flex; gap: 5px; align-items: center; }
 .doodle-colors button { width: 28px; height: 28px; border-radius: 50%; border: 2px solid transparent; }
-.doodle-colors button.active { border-color: var(--text); }
+/* selected colour: a dark gap, then a bright ring around the swatch */
+.doodle-colors button.active { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--text); }
 .doodle-sizes button { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: var(--muted); }
 .doodle-sizes button.active { background: var(--surface-3); color: var(--text); }
 .doodle-tools .dot { display: block; border-radius: 50%; background: var(--text); flex: none; }
