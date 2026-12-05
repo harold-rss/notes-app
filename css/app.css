@@ -136,6 +136,7 @@ a { color: var(--accent); }
   width: 100%; min-height: 55vh; border: 0; outline: 0; background: none; resize: none; overflow: hidden;
   font-size: 17px; line-height: 1.6; padding: 0;
 }
+.body-input:not(.hidden) { margin-bottom: 45vh; } /* room so the last lines can scroll to the middle */
 .note-view { min-height: 40vh; font-size: 17px; line-height: 1.6; cursor: text; }
 .word-count { text-align: right; font-size: 12px; margin-top: 18px; }
 
@@ -161,6 +162,11 @@ a { color: var(--accent); }
 .md li.done .cb::after { content: ""; width: 5px; height: 10px; border: solid var(--accent-ink); border-width: 0 2.2px 2.2px 0; transform: rotate(45deg) translate(-1px, -1px); }
 .md blockquote { margin: 0 0 .7em; padding-left: 12px; border-left: 3px solid var(--border); color: var(--muted); }
 .md code { background: var(--surface-2); padding: 1px 5px; border-radius: 5px; font-size: .9em; }
+/* attachments: audio / video players and other files */
+.md .media { margin: 6px 0 14px; }
+.md .media-name { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.md audio, .md video { display: block; width: 100%; max-width: 100%; border-radius: 12px; }
+.md .file-chip { display: inline-block; margin: 4px 0 12px; padding: 8px 14px; border-radius: 12px; background: var(--surface); color: var(--text); text-decoration: none; }
 .md img { display: block; max-width: 100%; border-radius: 12px; margin: 6px 0 14px; background: var(--surface); min-height: 60px; }
 .md .tag { color: var(--accent); }
 .md .empty { color: var(--faint); }

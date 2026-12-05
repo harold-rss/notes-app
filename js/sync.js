@@ -9,7 +9,13 @@ import { db } from './db.js';
 import { GitHub, gitBlobSha } from './github.js';
 import { parseNote, serializeNote, makePath, newId, displayTitle, assetName, companion } from './note.js';
 
-const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' };
+const MIME = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp',
+  ogg: 'audio/ogg', opus: 'audio/ogg', oga: 'audio/ogg', m4a: 'audio/mp4', mp3: 'audio/mpeg', wav: 'audio/wav',
+  aac: 'audio/aac', amr: 'audio/amr', flac: 'audio/flac', weba: 'audio/webm',
+  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', '3gp': 'video/3gpp', mkv: 'video/x-matroska',
+  pdf: 'application/pdf', json: 'application/json', txt: 'text/plain',
+};
 let running = null;
 let statusListener = () => {};
 
@@ -248,7 +254,7 @@ async function pool(items, size, fn) {
   await Promise.all(workers);
 }
 
-// ---------- images ----------
+// ---------- attachments (images, audio, other files) ----------
 const urlCache = new Map();
 
 export async function assetUrl(name) {
@@ -266,7 +272,7 @@ export async function assetUrl(name) {
     const c = await client();
     if (!sha || !c) return null;
     const bytes = await c.gh.blobBytes(sha);
-    rec = { name, sha, blob: new Blob([bytes], { type: MIME[name.split('.').pop().toLowerCase()] || 'image/png' }), dirty: false };
+    rec = { name, sha, blob: new Blob([bytes], { type: MIME[name.split('.').pop().toLowerCase()] || 'application/octet-stream' }), dirty: false };
     await db.put('assets', rec);
   }
   const url = URL.createObjectURL(rec.blob);
