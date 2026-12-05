@@ -100,7 +100,7 @@ export class Doodle {
     this.current = null;
     this.color = COLORS[0];
     this.size = 5;
-    this.mode = 'pen'; // 'pen' | 'rub' (rubber) | 'line' (erase whole lines)
+    this.mode = 'pen'; // 'pen' | 'rub' (rubber) | 'line' (erase whole lines) | 'cover' (paint background grey)
 
     const $ = (sel) => document.querySelector(sel);
     const popSize = $('#doodle-pop-size');
@@ -118,7 +118,7 @@ export class Doodle {
       colorBox.querySelectorAll('button').forEach((x) => x.classList.toggle('active', this.mode === 'pen' && x.dataset.color === this.color));
       const d = Math.min(16, this.size + 2);
       sizeBtn.querySelector('.dot').style.cssText = `width:${d}px;height:${d}px;background:${this.color}`;
-      eraseBtn.innerHTML = popErase.querySelector(`[data-erase="${this.mode === 'line' ? 'line' : 'rub'}"] svg`).outerHTML;
+      eraseBtn.innerHTML = popErase.querySelector(`[data-erase="${this.mode === 'pen' ? 'rub' : this.mode}"] svg`).outerHTML;
       popErase.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.erase === this.mode));
       popSize.querySelectorAll('button').forEach((x) => x.classList.toggle('active', Number(x.dataset.size) === this.size));
     };
@@ -198,7 +198,9 @@ export class Doodle {
       this.eraseLinesAt(this.point(e));
       return;
     }
-    this.current = { erase: this.mode === 'rub', color: this.color, size: this.mode === 'rub' ? 22 : this.size, pts: [this.point(e)] };
+    const rub = this.mode === 'rub', cover = this.mode === 'cover';
+    this.current = { erase: rub, color: cover ? this.paperColor() : this.color, size: rub || cover ? 22 : this.size, pts: [this.point(e)] };
+    if (cover) this.current.cover = true;
     this.strokes.push(this.current);
     this.history.push({ add: this.current });
     this.redraw();
@@ -251,7 +253,23 @@ export class Doodle {
     this.redraw();
   }
 
-  get isEmpty() { return !this.base && !this.strokes.some((s) => !s.erase); }
+  get isEmpty() { return !this.base && !this.strokes.some((s) => !s.erase && !s.cover); }
+
+  // Background colour for the cover brush: the paper grey, or on a picture being drawn on, the
+  // colour of the picture's corners (its own background, e.g. an old Huawei doodle).
+  paperColor() {
+    if (!this.base) return '#2b2c2e';
+    if (this._baseColor?.img === this.base) return this._baseColor.color;
+    const c = document.createElement('canvas');
+    c.width = this.base.width; c.height = this.base.height;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(this.base, 0, 0);
+    const px = [[2, 2], [c.width - 3, 2], [2, c.height - 3], [c.width - 3, c.height - 3]].map(([x, y]) => g.getImageData(x, y, 1, 1).data);
+    const mid = (i) => px.map((p) => p[i]).sort((a, b) => a - b)[1]; // middle value ignores one odd corner
+    const color = '#' + [0, 1, 2].map((i) => mid(i).toString(16).padStart(2, '0')).join('');
+    this._baseColor = { img: this.base, color };
+    return color;
+  }
   get changed() { return this.history.length > 0; }
 
   // Strokes for saving (points rounded to keep the file small).

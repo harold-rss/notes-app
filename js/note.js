@@ -93,9 +93,21 @@ export function plainText(body) {
     .trim();
 }
 
+// What an attached file is, from its extension: image, audio, video or file.
+export function assetKind(name) {
+  const e = ((name || '').match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() || '';
+  if (/^(jpe?g|png|gif|webp)$/.test(e)) return 'image';
+  if (/^(ogg|opus|oga|m4a|mp3|wav|aac|amr|flac|weba)$/.test(e)) return 'audio';
+  if (/^(mp4|mov|webm|m4v|3gp|mkv)$/.test(e)) return 'video';
+  return 'file';
+}
+
 export function firstImage(body) {
-  const m = (body || '').match(/!\[[^\]]*\]\(([^)]+)\)/);
-  return m ? assetName(m[1]) : null;
+  for (const m of (body || '').matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)) {
+    const name = assetName(m[1]);
+    if (assetKind(name) === 'image') return name;
+  }
+  return null;
 }
 
 // "../../assets/abc.jpg" -> "abc.jpg"

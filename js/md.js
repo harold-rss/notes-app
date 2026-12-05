@@ -22,6 +22,24 @@ export function markText(html, terms) {
   return html.split(/(<[^>]+>)/).map((part) => (part.startsWith('<') ? part : part.replace(re, '<mark>$1</mark>'))).join('');
 }
 
+// An attachment line: picture, audio player, video player or a file to open.
+const kindOf = (src) => {
+  const e = ((src.match(/\.([a-z0-9]+)$/i) || [])[1] || '').toLowerCase();
+  if (/^(jpe?g|png|gif|webp)$/.test(e)) return 'image';
+  if (/^(ogg|opus|oga|m4a|mp3|wav|aac|amr|flac|weba)$/.test(e)) return 'audio';
+  if (/^(mp4|mov|webm|m4v|3gp|mkv)$/.test(e)) return 'video';
+  return 'file';
+};
+function media(alt, src) {
+  const kind = kindOf(src);
+  if (kind === 'image') return `<img data-src="${esc(src)}" alt="${esc(alt)}" loading="lazy">`;
+  const name = esc(alt || (kind === 'file' ? 'File' : kind === 'audio' ? 'Recording' : 'Video'));
+  if (kind === 'audio') return `<div class="media"><span class="media-name">${name}</span><audio controls preload="none" data-src="${esc(src)}"></audio></div>`;
+  if (kind === 'video') return `<div class="media"><video controls preload="metadata" data-src="${esc(src)}"></video></div>`;
+  const ext = (src.match(/\.[a-z0-9]+$/i) || [''])[0];
+  return `<a class="file-chip" data-src="${esc(src)}" download="${name}${esc(ext)}">📎 ${name}</a>`;
+}
+
 export function render(body, { highlight } = {}) {
   const lines = (body || '').split('\n');
   const out = [];
@@ -49,7 +67,7 @@ export function render(body, { highlight } = {}) {
     if (!line.trim()) { flushPara(); closeList(); return; }
     if ((m = line.match(/^\s*!\[([^\]]*)\]\(([^)]+)\)\s*$/))) {
       flushPara(); closeList();
-      out.push(`<img data-src="${esc(m[2])}" alt="${esc(m[1])}" loading="lazy">`);
+      out.push(media(m[1], m[2]));
     } else if ((m = line.match(/^\s*[-*]\s+\[([ xX])\]\s?(.*)$/))) {
       flushPara(); openList('check');
       const doneCls = m[1] !== ' ' ? ' class="done"' : '';
@@ -83,13 +101,14 @@ export function toggleCheck(body, lineIndex) {
   return lines.join('\n');
 }
 
-// Edit mode hides markdown "code": checklist lines show as a box character and image lines as a
-// short photo marker. The saved file keeps normal markdown; these functions convert back and forth.
+// Edit mode hides markdown "code": checklist lines show as a box character and attachment lines as a
+// short marker (photo, audio, video, file). The saved file keeps normal markdown; these functions convert back and forth.
 const imgLines = new Map(); // marker text -> original "![alt](path)" line
 export function imgMarker(line) {
   const m = line.match(/assets\/([^)\s]+)\)/);
   const stem = (m ? m[1] : line).replace(/\.[^.]*$/, '').replace(/[^\w]/g, '').slice(0, 8);
-  const mark = `▣ photo ${stem}`;
+  const label = { image: '▣ photo', audio: '♪ audio', video: '▶ video', file: '▤ file' }[kindOf(m ? m[1] : 'x.jpg')];
+  const mark = `${label} ${stem}`;
   imgLines.set(mark, line.trim());
   return mark;
 }

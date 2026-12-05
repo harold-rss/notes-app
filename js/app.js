@@ -5,6 +5,7 @@
 import { db } from './db.js';
 import { sync, onSyncStatus, connect, getConfig, assetUrl, addAsset, addAssetAs } from './sync.js';
 import { newId, nowIso, displayTitle, isEmpty, plainText, firstImage, assetName, fold, companion } from './note.js';
+import { prepareFile, MAX_BYTES, sizeText } from './media.js';
 import { render, toggleCheck, markText, toEdit, fromEdit, imgMarker } from './md.js';
 import { Doodle } from './doodle.js';
 import { lock } from './lock.js';
@@ -472,12 +473,12 @@ function autoGrow(el) {
 }
 
 // Where the cursor is on screen: measured with a hidden copy of the text up to the cursor.
-function caretBox(el) {
+function caretBox(el, pos = el.selectionEnd) {
   const cs = getComputedStyle(el);
   const d = document.createElement('div');
   for (const p of ['width', 'fontSize', 'fontFamily', 'fontWeight', 'lineHeight', 'letterSpacing']) d.style[p] = cs[p];
   d.style.cssText += ';position:absolute;visibility:hidden;left:-9999px;top:0;white-space:pre-wrap;overflow-wrap:break-word;padding:0;box-sizing:border-box';
-  d.textContent = el.value.slice(0, el.selectionEnd);
+  d.textContent = el.value.slice(0, pos);
   const s = document.createElement('span');
   s.textContent = '\u200b';
   d.appendChild(s);
@@ -496,6 +497,46 @@ function keepCaretVisible(el) {
   const limit = Math.min(window.innerHeight, $('#edit-toolbar').getBoundingClientRect().top) - 14;
   if (bottom > limit) window.scrollBy(0, bottom - limit);
   else if (top < 70) window.scrollBy(0, top - 70);
+}
+
+// When editing starts, put the cursor line in the middle of the visible area. The keyboard
+// slides up a moment later and shrinks the screen, so this is repeated while it opens.
+function centerCaret(el) {
+  if (document.activeElement !== el) return;
+  const { y, h } = caretBox(el);
+  const top = el.getBoundingClientRect().top + y;
+  const visible = Math.min(window.innerHeight, window.visualViewport?.height || Infinity, $('#edit-toolbar').getBoundingClientRect().top);
+  window.scrollBy(0, top + h / 2 - visible / 2);
+}
+// Text position at a height on screen (the start of the line there), so editing starts where
+// you were reading instead of at the end of the note.
+function offsetAtY(el, clientY) {
+  const y = clientY - el.getBoundingClientRect().top;
+  let lo = 0, hi = el.value.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const b = caretBox(el, mid);
+    if (b.y + b.h > y) hi = mid; else lo = mid + 1;
+  }
+  return lo;
+}
+// at: a height on screen (tap point), or omitted for the middle of the screen.
+function startEditing(at) {
+  if (!state.editing) setEditing(true);
+  const el = bodyEl();
+  autoGrow(el);
+  const mid = Math.min(window.innerHeight, $('#edit-toolbar').getBoundingClientRect().top) / 2;
+  const pos = offsetAtY(el, at ?? mid);
+  el.focus({ preventScroll: true });
+  el.setSelectionRange(pos, pos);
+  const again = () => requestAnimationFrame(() => centerCaret(el));
+  again();
+  window.addEventListener('resize', again);
+  window.visualViewport?.addEventListener('resize', again);
+  setTimeout(() => {
+    window.removeEventListener('resize', again);
+    window.visualViewport?.removeEventListener('resize', again);
+  }, 1500);
 }
 
 function openNote(id) {
@@ -553,9 +594,11 @@ function renderFolderChip() {
 function renderView() {
   const view = $('#note-view');
   view.innerHTML = render(state.current.body, { highlight: state.query ? fold(state.query).split(/\s+/).filter(Boolean) : null });
-  view.querySelectorAll('img[data-src]').forEach(async (img) => {
-    const url = await assetUrl(assetName(img.dataset.src)).catch(() => null);
-    if (url) img.src = url; else img.alt = img.alt || 'Image not available offline';
+  view.querySelectorAll('[data-src]').forEach(async (el) => {
+    const url = await assetUrl(assetName(el.dataset.src)).catch(() => null);
+    if (el.tagName === 'A') { if (url) el.href = url; else el.textContent += ' (not available offline)'; }
+    else if (url) el.src = url;
+    else if (el.tagName === 'IMG') el.alt = el.alt || 'Image not available offline';
   });
 }
 
@@ -666,15 +709,15 @@ function wrapSelection(mark) {
 async function handleCommand(cmd) {
   if (cmd === 'done') {
     if (state.editing) { await flushSave(); setEditing(false); document.activeElement?.blur(); }
-    else { setEditing(true); bodyEl().focus(); }
+    else startEditing();
     return;
   }
-  if (!state.editing) { setEditing(true); bodyEl().focus(); bodyEl().setSelectionRange(bodyEl().value.length, bodyEl().value.length); }
+  if (!state.editing) startEditing();
   if (cmd === 'check') togglePrefix('\u2610 ', /^\s*[\u2610\u2611]\s?/);
   if (cmd === 'list') togglePrefix('- ', /^\s*[-*•]\s+(?!\[[ xX]\])/);
   if (cmd === 'heading') togglePrefix('## ', /^#{1,3}\s+/);
   if (cmd === 'bold') wrapSelection('**');
-  if (cmd === 'image') { savedCursor = bodyEl().selectionStart; $('#image-input').click(); }
+  if (cmd === 'attach') { savedCursor = bodyEl().selectionStart; $('#image-input').click(); }
   if (cmd === 'doodle') {
     doodleEdit = null;
     savedCursor = bodyEl().selectionStart;
@@ -682,16 +725,6 @@ async function handleCommand(cmd) {
     document.activeElement?.blur(); // close the keyboard before measuring the drawing square
     go('doodle');
   }
-}
-
-async function resizeImage(file) {
-  const bmp = await createImageBitmap(file);
-  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement('canvas');
-  c.width = Math.round(bmp.width * scale);
-  c.height = Math.round(bmp.height * scale);
-  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-  return new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.82));
 }
 
 // Big view of a picture, with a button to draw on it.
@@ -786,10 +819,8 @@ function setupNoteScreen() {
     if (e.target.closest('a')) return;
     const pic = e.target.closest('img');
     if (pic) { openLightbox(pic); return; } // a picture opens big; it does not switch to editing
-    setEditing(true);
-    const el = bodyEl();
-    el.focus();
-    el.setSelectionRange(el.value.length, el.value.length);
+    if (e.target.closest('.media')) return; // audio / video players
+    startEditing(e.clientY);
   });
 
   $('#edit-toolbar').addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); }); // keep keyboard open
@@ -802,9 +833,13 @@ function setupNoteScreen() {
     const file = e.target.files[0];
     e.target.value = '';
     if (!file) return;
-    const blob = await resizeImage(file);
-    const name = await addAsset(blob, 'jpg');
-    insertBlock(`![](../../assets/${name})`);
+    if (!/^image\//.test(file.type)) snack('Making it smaller…');
+    let f;
+    try { f = await prepareFile(file); } catch { snack('Could not read that file'); return; }
+    if (f.blob.size > MAX_BYTES) { snack(`Too big to add (${sizeText(f.blob.size)}, limit ${sizeText(MAX_BYTES)})`); return; }
+    const name = await addAsset(f.blob, f.ext);
+    insertBlock(`![${f.alt}](../../assets/${name})`);
+    if (f.kind !== 'image') snack(f.blob === file ? `Added (${sizeText(file.size)})` : `Added: ${sizeText(file.size)} → ${sizeText(f.blob.size)}`);
   });
 
   $('#fav-btn').addEventListener('click', async () => {
