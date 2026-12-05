@@ -115,7 +115,7 @@ export class Doodle {
     const showMode = () => {
       sizeBtn.classList.toggle('active', this.mode === 'pen');
       eraseBtn.classList.toggle('active', this.mode !== 'pen');
-      colorBox.querySelectorAll('button').forEach((x) => x.classList.toggle('active', this.mode === 'pen' && x.dataset.color === this.color));
+      colorBox.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x.dataset.color === this.color));
       const d = Math.min(16, this.size + 2);
       sizeBtn.querySelector('.dot').style.cssText = `width:${d}px;height:${d}px;background:${this.color}`;
       eraseBtn.innerHTML = popErase.querySelector(`[data-erase="${this.mode === 'pen' ? 'rub' : this.mode}"] svg`).outerHTML;
