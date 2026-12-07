@@ -9,6 +9,7 @@ import { prepareFile, MAX_BYTES, sizeText } from './media.js';
 import { render, toggleCheck, markText, toEdit, fromEdit, imgMarker } from './md.js';
 import { Doodle } from './doodle.js';
 import { lock } from './lock.js';
+import { RELEASE } from './version.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -163,6 +164,7 @@ async function updateSyncBadge() {
   else if (lastStatus.state === 'offline') text = `Offline${waiting ? ` · ${waiting} waiting to sync` : ''}`;
   else text = (last ? `Synced ${shortDate(nowIso(new Date(last))).replace('Today ', '')}` : 'Not synced yet') + (waiting ? ` · ${waiting} waiting` : '');
   $('#sync-status').textContent = text;
+  $('#update-info').textContent = text;
 }
 
 // ---------------------------------------------------------------- screens & back button
@@ -1291,10 +1293,25 @@ function setupList() {
     localStorage.setItem('sort', state.sort);
     renderList();
   });
+  // Update: sync the notes, then check for a newer app online (its release name
+  // differs from this one's) and reload into it.
   $('#sync-btn').addEventListener('click', async () => {
-    if (!(await db.meta.get('token'))) { go('settings'); return; }
-    runSync();
+    if (await db.meta.get('token')) await runSync();
+    try {
+      const src = await (await fetch(`js/version.js?${Date.now()}`, { cache: 'no-store' })).text();
+      const name = src.match(/name: '([^']*)'/)?.[1];
+      if (name && name !== RELEASE.name) {
+        await flushSave();
+        const reg = await navigator.serviceWorker?.getRegistration();
+        await reg?.update().catch(() => {});
+        $('#update-info').textContent = `New app: ${name}. Reloading...`;
+        setTimeout(() => location.reload(), 900);
+      }
+    } catch { /* offline: keep this version */ }
   });
+  const when = (t) => new Date(t).toLocaleString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  $('#rel-name').textContent = RELEASE.name;
+  $('#rel-at').textContent = when(RELEASE.at);
   $('#fab').addEventListener('click', async () => {
     const now = nowIso();
     const isFolder = !['all', 'fav', 'unfiled'].includes(state.filter);

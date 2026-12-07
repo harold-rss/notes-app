@@ -22,10 +22,6 @@
       <button id="lock-btn" class="icon-btn lock-btn hidden" aria-label="Open locked notes">
         <svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path class="shackle" d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>
       </button>
-      <button id="sync-btn" class="icon-btn sync-btn" aria-label="Sync now">
-        <svg viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 8.5a4 4 0 0 1-.5 9.5H7z"/></svg>
-        <span id="sync-dot" class="sync-dot"></span>
-      </button>
       <button id="settings-btn" class="icon-btn" aria-label="Settings">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
       </button>
@@ -138,6 +134,12 @@
       <h2 class="header-title">Settings</h2>
     </header>
     <div class="settings-body">
+      <button id="sync-btn" class="update-row" aria-label="Update notes and app">
+        <span class="icon-btn sync-btn"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg>
+          <span id="sync-dot" class="sync-dot"></span></span>
+        <span class="upd"><span>Update</span><small id="update-info" class="muted">Notes and app</small></span>
+      </button>
+      <div class="release"><span id="rel-name"></span><span id="rel-at"></span></div>
       <div id="setup-intro" class="setup-intro">
         <h2>Connect your notes</h2>
         <p>Notes live in your private GitHub repo. This app needs a token that can only touch that one repo.</p>

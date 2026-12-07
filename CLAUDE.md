@@ -9,6 +9,11 @@ Live at https://harold-rss.github.io/notes-app/ (GitHub Pages, from `main`).
 - Harold is learning: explain changes in plain language. Times are UTC+2.
 - Personal repo: Claude may merge its own branches into `main`.
 - **Bump `VERSION` in `sw.js` on every change** to app files, or phones keep the old version.
+- **Name every push** in `js/version.js`: `RELEASE = {name, at}`: a short, quirky name that says
+  what the push did ("Name Tag") and its date and time (UTC+2). Settings shows it at the top so the
+  owner sees at a glance which version the phone runs (owner, 2026-12-07).
+- The Update row at the top of Settings syncs the notes, then checks `js/version.js` online and
+  reloads into a newer app. No sync button in the list header (auto sync still runs).
 - The note file format is shared with `harold-rss/notes`. Change both together.
 - Branches: the five Lifebranch branches (AI, Theology, Aviation, Writing, Stewardship) are the
   `BRANCHES` list in js/app.js. Folders join one through `branch` in folders.json. PC: branch bar
