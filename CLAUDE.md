@@ -20,6 +20,9 @@ Live at https://harold-rss.github.io/notes-app/ (GitHub Pages, from `main`).
   plus one full-width block of pills (All notes, Favourites, folders, Unfiled, + New, sort). Phone (<=700px): five icons and the dropdown.
 - Lock: `locked: true` in a note hides it (list, search, opening) until the drawn pattern (8 dots) or fingerprint is
   given; relocks after a minute away or via the header padlock. Privacy lock only, not encryption.
+- Sheets close with a swipe down (owner, 2026-12-08): `js/swipe.js` `swipeToClose(sheet, close)`; drag from anywhere
+  while the sheet's list is at the top; past a third of its height or a flick closes it, else it springs back.
+  Put `data-noswipe` on anything inside a sheet that needs vertical drags of its own.
 
 ## Layout
 ```
