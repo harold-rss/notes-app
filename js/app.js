@@ -10,6 +10,7 @@ import { render, toggleCheck, markText, toEdit, fromEdit, imgMarker } from './md
 import { Doodle } from './doodle.js';
 import { lock } from './lock.js';
 import { RELEASE } from './version.js';
+import { swipeToClose } from './swipe.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -790,6 +791,7 @@ function openLightbox(img) {
     if (b?.dataset.act === 'edit') editPicture(src);
   });
   document.body.appendChild(box);
+  swipeToClose(box, () => box.remove(), { wide: Infinity }); // swipe the picture down to close it
 }
 
 // Re-open a doodle in the drawing pad. A doodle saved by this version brings its strokes back
@@ -1066,6 +1068,7 @@ function closeSheet() { if (!$('#sheet').classList.contains('hidden')) history.b
 
 function setupSheet() {
   $('#sheet-backdrop').addEventListener('click', closeSheet);
+  swipeToClose($('#sheet'), closeSheet, { wide: Infinity }); // swipe the sheet down to close it (not while drawing a pattern)
   $('#sheet').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-act]');
     if (!b || !sheetHandler) return;
@@ -1104,7 +1107,7 @@ function patternPad({ title, sub = '', verify, bio = false }) {
     const dots = PAT_COLORS.map((c, i) => { const [x, y] = patPos(i);
       return `<g class="pat-dot" data-i="${i}" style="--c:${c}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><circle class="halo" r="24"/><circle class="ring" r="14"/><circle class="core" r="7"/></g>`; }).join('');
     openSheet(`<div class="patpad"><h4>${title}</h4><div class="pin-sub muted">${sub}</div>
-      <svg class="pat" viewBox="-150 -150 300 300" aria-label="Draw your pattern">
+      <svg class="pat" data-noswipe viewBox="-150 -150 300 300" aria-label="Draw your pattern">
         <circle class="pat-orbit" r="${PAT_R}"/><circle class="pat-core" r="34"/>
         <g class="pat-glyph" transform="translate(-12 -12)"><path d="M12 21v-9"/><path d="M12 12C12 7.5 8.5 5 4 5c0 4.5 3.5 7 8 7z"/><path d="M12 14.5c0-4 3-6.5 8-6.5 0 4-3 6.5-8 6.5z"/></g>
         <g class="pat-lines"></g><line class="pat-live" x1="0" y1="0" x2="0" y2="0"/>${dots}</svg>
