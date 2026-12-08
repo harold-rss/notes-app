@@ -340,3 +340,9 @@ svg.pat.good .pat-core { fill: color-mix(in srgb, var(--accent) 35%, var(--surfa
 .release { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 4px 2px 6px 54px;
   font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--border); }
 .release span:first-child { font-style: italic; font-weight: 600; color: var(--accent); }
+
+/* Long-press menu on a note card */
+.card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.sheet h4.menu-title { margin: 4px 22px 6px; font-size: 15px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sheet-item .dot.big, .sheet-item[data-act="move"] .dot { width: 14px; height: 14px; margin: 0 5px; border-radius: 5px; }
+.sheet-hint { margin-left: auto; color: var(--faint); font-size: 13px; }

@@ -406,19 +406,45 @@ function lockedCardHtml(n) {
   </div>`;
 }
 
-// Card taps and swipes (left: delete, right: favourite).
+// Card taps, swipes (left: delete, right: favourite) and long press (a menu of actions).
 function setupListGestures() {
   const list = $('#note-list');
   let drag = null;
+  let pressTimer = null;
+  const cancelPress = () => { clearTimeout(pressTimer); pressTimer = null; };
   list.addEventListener('pointerdown', (e) => {
     const wrap = e.target.closest('.card-wrap');
     if (!wrap || e.button > 0) return;
     drag = { wrap, card: wrap.querySelector('.card'), x: e.clientX, y: e.clientY, dx: 0, active: false };
+    // Hold still for half a second: the note's menu opens (and the tap that follows is ignored).
+    cancelPress();
+    pressTimer = setTimeout(() => {
+      pressTimer = null;
+      drag = null;
+      wrap.dataset.swiped = '1';
+      setTimeout(() => delete wrap.dataset.swiped, 700);
+      navigator.vibrate?.(15);
+      const n = state.notes.get(wrap.dataset.id);
+      if (n) noteMenu(n);
+    }, 500);
+  });
+  // The phone's own long-press menu (and right-click on a PC) gives way to ours.
+  list.addEventListener('contextmenu', (e) => {
+    const wrap = e.target.closest('.card-wrap');
+    if (!wrap) return;
+    e.preventDefault();
+    cancelPress();
+    drag = null;
+    wrap.dataset.swiped = '1';
+    setTimeout(() => delete wrap.dataset.swiped, 700);
+    const n = state.notes.get(wrap.dataset.id);
+    if (n) noteMenu(n);
   });
   list.addEventListener('pointermove', (e) => {
     if (!drag) return;
     const dx = e.clientX - drag.x;
     const dy = e.clientY - drag.y;
+    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) cancelPress();
     if (!drag.active) {
       if (Math.abs(dy) > 10) { drag = null; return; }
       if (Math.abs(dx) > 12) { drag.active = true; drag.card.style.transition = 'none'; drag.card.setPointerCapture?.(e.pointerId); }
@@ -426,6 +452,7 @@ function setupListGestures() {
     if (drag.active) { drag.dx = dx; drag.card.style.transform = `translateX(${dx}px)`; }
   });
   const end = () => {
+    cancelPress();
     if (!drag) return;
     const { wrap, card, dx, active } = drag;
     drag = null;
@@ -455,6 +482,40 @@ function setupListGestures() {
     const n = state.notes.get(wrap.dataset.id);
     if (n && isHidden(n)) unlockNotes().then((ok) => { if (ok) { renderList(); go('note', { id: n.id }); } });
     else go('note', { id: wrap.dataset.id });
+  });
+}
+
+// Long press on a card: everything you can do to a note without opening it.
+async function noteMenu(n) {
+  if (!$('#sheet').classList.contains('hidden')) return; // already open (long press and the phone's own menu both fire)
+  if (isHidden(n) && !(await unlockNotes())) return;
+  renderList();
+  const icon = (d) => `<svg viewBox="0 0 24 24">${d}</svg>`;
+  openSheet(`
+    <h4 class="menu-title">${esc(displayTitle(n))}</h4>
+    <button class="sheet-item" data-act="open">${icon('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>')}Open</button>
+    <button class="sheet-item" data-act="move"><span class="dot" style="background:${n.folder ? folderColor(n.folder) : 'var(--faint)'}"></span>Move to folder<span class="sheet-hint">${esc(n.folder || 'No folder')}</span></button>
+    <button class="sheet-item" data-act="fav">${icon('<path d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/>')}${n.favourite ? 'Remove from favourites' : 'Add to favourites'}</button>
+    <button class="sheet-item" data-act="share">${icon('<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/>')}Share</button>
+    <button class="sheet-item" data-act="copy">${icon('<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>')}Copy text</button>
+    <button class="sheet-item" data-act="lock">${LOCK_ICON}${n.locked ? 'Remove lock' : 'Lock note'}</button>
+    <button class="sheet-item danger" data-act="delete">${icon('<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>')}Delete</button>`, async (act) => {
+    const text = `${n.title ? n.title + '\n\n' : ''}${plainText(n.body) && n.body}`;
+    if (act === 'open') afterClose = () => go('note', { id: n.id });
+    if (act === 'move') afterClose = () => pickFolder(n, renderList);
+    if (act === 'fav') {
+      n.favourite = !n.favourite;
+      await saveNote(n, { touch: false });
+      renderList();
+      snack(n.favourite ? 'Added to favourites' : 'Removed from favourites');
+    }
+    if (act === 'share') {
+      if (navigator.share) navigator.share({ title: displayTitle(n), text }).catch(() => {});
+      else { await navigator.clipboard?.writeText(text); snack('Copied (sharing not supported here)'); }
+    }
+    if (act === 'copy') { await navigator.clipboard?.writeText(text); snack('Copied'); }
+    if (act === 'lock') afterClose = async () => { await toggleNoteLock(n); renderList(); };
+    if (act === 'delete') afterClose = () => deleteNote(n);
   });
 }
 
@@ -905,7 +966,7 @@ async function saveFolders() {
   scheduleSync(5000);
 }
 
-function pickFolder(n) {
+function pickFolder(n, onDone = renderFolderChip) {
   const item = (f) => `<button class="sheet-item ${n.folder === f.name ? 'selected' : ''}" data-act="${esc(f.name)}"><span class="dot" style="background:${f.color}"></span>${esc(f.label || f.name)}</button>`;
   const groups = BRANCHES.map((b) => [b, branchFolders(b.key)]).filter(([, fs]) => fs.length);
   const loose = state.folders.filter((f) => !branchOf(f.branch));
@@ -913,10 +974,10 @@ function pickFolder(n) {
     ${groups.map(([b, fs]) => `<h4 class="branch-h" style="color:${b.color}">${b.icon}${b.label}</h4>${fs.map(item).join('')}`).join('')}
     ${loose.length ? `<h4>Unsorted</h4>${loose.map(item).join('')}` : ''}
     <button class="sheet-item" data-act="__new"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New folder</button>`, async (act) => {
-    if (act === '__new') { afterClose = () => folderEditor(null, (name) => { n.folder = name; saveNote(n, { touch: false }); renderFolderChip(); }); return; }
+    if (act === '__new') { afterClose = () => folderEditor(null, async (name) => { n.folder = name; await saveNote(n, { touch: false }); onDone(); }); return; }
     n.folder = act;
     await saveNote(n, { touch: false });
-    renderFolderChip();
+    onDone();
   });
 }
 
