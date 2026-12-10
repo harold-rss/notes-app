@@ -81,12 +81,31 @@
     <div id="edit-toolbar" class="edit-toolbar">
       <button data-cmd="check" aria-label="Checklist"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg></button>
       <button data-cmd="bold" aria-label="Bold"><svg viewBox="0 0 24 24"><path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z"/></svg></button>
+      <button data-cmd="format" aria-label="Text size and colour" class="fmt-btn"><span>A<small>a</small></span></button>
       <button data-cmd="heading" aria-label="Heading"><svg viewBox="0 0 24 24"><path d="M6 5v14M18 5v14M6 12h12"/></svg></button>
       <button data-cmd="list" aria-label="Bullet list"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg></button>
       <button data-cmd="attach" aria-label="Add photo, audio or file"><svg viewBox="0 0 24 24"><path d="M20 11.5l-7.8 7.8a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7"/></svg></button>
       <button data-cmd="doodle" aria-label="Doodle"><svg viewBox="0 0 24 24"><path d="M4 20c3-1 4-4 6-4s1.5 3 4 3 3-3 6-6"/><path d="M14.5 5.5l4 4L11 17l-4.5.5.5-4.5z"/></svg></button>
       <span class="spacer"></span>
       <button data-cmd="done" class="done-btn" aria-label="Done editing">Done</button>
+      <div id="format-pop" class="format-pop hidden">
+        <div class="fx-row" data-kind="size">
+          <button data-fx="small" aria-label="Small"><span class="fx-small">A</span></button>
+          <button data-fx="" aria-label="Normal size"><span>A</span></button>
+          <button data-fx="big" aria-label="Big"><span class="fx-big">A</span></button>
+          <button data-fx="huge" aria-label="Huge"><span class="fx-huge">A</span></button>
+        </div>
+        <div class="fx-row" data-kind="color">
+          <button data-fx="" aria-label="Normal colour"><i class="sw plain"></i></button>
+          <button data-fx="red" aria-label="Red"><i class="sw fx-red"></i></button>
+          <button data-fx="orange" aria-label="Orange"><i class="sw fx-orange"></i></button>
+          <button data-fx="yellow" aria-label="Yellow"><i class="sw fx-yellow"></i></button>
+          <button data-fx="green" aria-label="Green"><i class="sw fx-green"></i></button>
+          <button data-fx="blue" aria-label="Blue"><i class="sw fx-blue"></i></button>
+          <button data-fx="purple" aria-label="Purple"><i class="sw fx-purple"></i></button>
+          <button data-fx="grey" aria-label="Grey"><i class="sw fx-grey"></i></button>
+        </div>
+      </div>
     </div>
     <input id="image-input" type="file" class="hidden">
   </section>

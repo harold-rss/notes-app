@@ -1,3 +1,4 @@
+import { stripFx } from './md.js';
 // Note file format (must match the notes repo CLAUDE.md):
 // simple "key: value" frontmatter between --- lines, then the markdown body.
 
@@ -84,7 +85,7 @@ export function isEmpty(note) {
 
 // Plain-text preview without markdown symbols or image links.
 export function plainText(body) {
-  return (body || '')
+  return stripFx(body || '')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/^\s*[-*]\s+\[[ x]\]\s*/gim, '')
     .replace(/^\s*(#{1,3}|>|[-*]|\d+\.)\s+/gm, '')
