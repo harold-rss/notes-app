@@ -6,7 +6,7 @@ import { db } from './db.js';
 import { sync, onSyncStatus, connect, getConfig, assetUrl, addAsset, addAssetAs } from './sync.js';
 import { newId, nowIso, displayTitle, isEmpty, plainText, firstImage, assetName, fold, companion } from './note.js';
 import { prepareFile, MAX_BYTES, sizeText } from './media.js';
-import { render, toggleCheck, markText, toEdit, fromEdit, imgMarker } from './md.js';
+import { render, toggleCheck, markText, toEdit, fromEdit, imgMarker, fxRe, FX_SIZES } from './md.js';
 import { Doodle } from './doodle.js';
 import { lock } from './lock.js';
 import { RELEASE } from './version.js';
@@ -552,13 +552,15 @@ function caretBox(el) {
   return { y, h: parseFloat(cs.lineHeight) || 28 };
 }
 
+// Top of the edit toolbar, or of the format choices when they are open above it.
+const toolsTop = () => { const pop = $('#format-pop'); return (pop.classList.contains('hidden') ? $('#edit-toolbar') : pop).getBoundingClientRect().top; };
 // Scroll just enough that the cursor line is not hidden behind the keyboard toolbar (or the header).
 function keepCaretVisible(el) {
   if (document.activeElement !== el || el.classList.contains('hidden')) return;
   const { y, h } = caretBox(el);
   const top = el.getBoundingClientRect().top + y;
   const bottom = top + h;
-  const limit = Math.min(window.innerHeight, $('#edit-toolbar').getBoundingClientRect().top) - 14;
+  const limit = Math.min(window.innerHeight, toolsTop()) - 14;
   if (bottom > limit) window.scrollBy(0, bottom - limit);
   else if (top < 70) window.scrollBy(0, top - 70);
 }
@@ -569,7 +571,7 @@ function centerCaret(el) {
   if (document.activeElement !== el) return;
   const { y, h } = caretBox(el);
   const top = el.getBoundingClientRect().top + y;
-  const visible = Math.min(window.innerHeight, window.visualViewport?.height || Infinity, $('#edit-toolbar').getBoundingClientRect().top);
+  const visible = Math.min(window.innerHeight, window.visualViewport?.height || Infinity, toolsTop());
   window.scrollBy(0, top + h / 2 - visible / 2);
 }
 // Editing always starts with the cursor at the end of the note.
@@ -663,6 +665,7 @@ function setEditing(on) {
   $('#note-view').classList.toggle('hidden', on);
   bodyEl().classList.toggle('hidden', !on);
   $('[data-cmd="done"]').textContent = on ? 'Done' : 'Edit';
+  if (!on) showFormatPop(false);
   if (on) { bodyEl().value = toEdit(state.current.body); requestAnimationFrame(() => autoGrow(bodyEl())); }
   else renderView();
 }
@@ -757,7 +760,85 @@ function wrapSelection(mark) {
   queueSave();
 }
 
+// ---- text format: size and colour, stored as {big red: words}
+// Pick with text selected to format it; with no selection the whole line is formatted.
+// With the cursor inside already formatted text, a pick changes (or clears) that part.
+function fxGroupAt(v, s, e) {
+  const ls = v.lastIndexOf('\n', s - 1) + 1;
+  const le = v.indexOf('\n', e) < 0 ? v.length : v.indexOf('\n', e);
+  for (const m of v.slice(ls, le).matchAll(fxRe())) {
+    const start = ls + m.index, end = start + m[0].length;
+    if (start <= s && e <= end) return { start, end, opts: m[1].split(' '), text: m[2] };
+  }
+  return null;
+}
+const PREFIX_RE = /^(\s*(?:[☐☑]\s?|[-*•]\s+|#{1,3}\s+|\d+[.)]\s+|>\s?)?)/;
+
+function applyFx(kind, value) {
+  const el = bodyEl();
+  const v = el.value;
+  let { selectionStart: s, selectionEnd: e } = el;
+  const isSize = (o) => FX_SIZES.includes(o);
+  const g = fxGroupAt(v, s, e);
+  let out, from, to, selFrom, selTo;
+  if (g) { // change what is already formatted
+    const opts = g.opts.filter((o) => (kind === 'size' ? !isSize(o) : isSize(o)));
+    if (value) kind === 'size' ? opts.unshift(value) : opts.push(value);
+    const head = opts.length ? `{${opts.join(' ')}: ` : '';
+    out = opts.length ? `${head}${g.text}}` : g.text;
+    [from, to] = [g.start, g.end];
+    selFrom = from + head.length; selTo = selFrom + g.text.length;
+  } else {
+    if (!value) return; // "normal" on plain text: nothing to do
+    if (s === e) { // no selection: the whole line, after any checkbox / bullet / heading mark
+      s = v.lastIndexOf('\n', s - 1) + 1;
+      e = v.indexOf('\n', s) < 0 ? v.length : v.indexOf('\n', s);
+      s += v.slice(s, e).match(PREFIX_RE)[1].length;
+    }
+    // a selection over several lines formats each line on its own
+    const parts = v.slice(s, e).split('\n');
+    out = parts.map((t) => {
+      const lead = t.match(PREFIX_RE)[1];
+      const body = t.slice(lead.length).replace(/\s+$/, '');
+      const tail = t.slice(lead.length + body.length);
+      return body && !/^[▣♪▶▤] /.test(body) ? `${lead}{${value}: ${body}}${tail}` : t;
+    }).join('\n');
+    if (!v.slice(s, e).trim()) out = `{${value}: }`; // empty line: start formatted text here
+    [from, to] = [s, e];
+    const head = `{${value}: `;
+    selFrom = from + (parts.length === 1 && out.startsWith(head) ? head.length : 0);
+    selTo = from + out.length - (parts.length === 1 && out.endsWith('}') ? 1 : 0);
+    if (!v.slice(s, e).trim()) selFrom = selTo = from + head.length;
+  }
+  el.value = v.slice(0, from) + out + v.slice(to);
+  el.setSelectionRange(selFrom, selTo);
+  el.focus();
+  autoGrow(el);
+  queueSave();
+  markFxActive();
+}
+
+// Light up the size and colour of the text at the cursor.
+function markFxActive() {
+  const pop = $('#format-pop');
+  if (pop.classList.contains('hidden')) return;
+  const el = bodyEl();
+  const g = fxGroupAt(el.value, el.selectionStart, el.selectionEnd);
+  const opts = g ? g.opts : [];
+  pop.querySelectorAll('.fx-row').forEach((row) => {
+    const cur = opts.find((o) => (row.dataset.kind === 'size') === FX_SIZES.includes(o)) || '';
+    row.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.fx === cur));
+  });
+}
+function showFormatPop(on) {
+  $('#format-pop').classList.toggle('hidden', !on);
+  $('[data-cmd="format"]').classList.toggle('on', on);
+  markFxActive();
+  if (on) requestAnimationFrame(() => keepCaretVisible(bodyEl()));
+}
+
 async function handleCommand(cmd) {
+  if (cmd !== 'format') showFormatPop(false);
   if (cmd === 'done') {
     if (state.editing) { await flushSave(); setEditing(false); document.activeElement?.blur(); }
     else startEditing();
@@ -768,6 +849,7 @@ async function handleCommand(cmd) {
   if (cmd === 'list') togglePrefix('- ', /^\s*[-*•]\s+(?!\[[ xX]\])/);
   if (cmd === 'heading') togglePrefix('## ', /^#{1,3}\s+/);
   if (cmd === 'bold') wrapSelection('**');
+  if (cmd === 'format') showFormatPop($('#format-pop').classList.contains('hidden'));
   if (cmd === 'attach') { savedCursor = bodyEl().selectionStart; $('#image-input').click(); }
   if (cmd === 'doodle') {
     doodleEdit = null;
@@ -877,8 +959,14 @@ function setupNoteScreen() {
 
   $('#edit-toolbar').addEventListener('pointerdown', (e) => { if (e.target.closest('button')) e.preventDefault(); }); // keep keyboard open
   $('#edit-toolbar').addEventListener('click', (e) => {
+    const fx = e.target.closest('button[data-fx]');
+    if (fx) { applyFx(fx.parentElement.dataset.kind, fx.dataset.fx); return; }
     const b = e.target.closest('button[data-cmd]');
     if (b) handleCommand(b.dataset.cmd);
+  });
+  document.addEventListener('selectionchange', markFxActive);
+  document.addEventListener('pointerdown', (e) => { // tap anywhere outside the toolbar closes the format choices
+    if (!$('#format-pop').classList.contains('hidden') && !e.target.closest('#edit-toolbar') && e.target !== bodyEl()) showFormatPop(false);
   });
 
   $('#image-input').addEventListener('change', async (e) => {

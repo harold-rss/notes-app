@@ -2,10 +2,18 @@
 // line by line, so single line breaks are kept as breaks.
 // Checklist items carry data-line so tapping them can toggle the source line.
 
+// Text format: {big red: some words}. Words before the colon pick a size and/or a colour.
+export const FX_SIZES = ['small', 'big', 'huge'];
+export const FX_COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'grey'];
+const FX_WORD = `(?:${[...FX_SIZES, ...FX_COLORS].join('|')})`;
+export const fxRe = () => new RegExp(`\\{(${FX_WORD}(?: ${FX_WORD})*): ?([^{}\\n]*)\\}`, 'g');
+export const stripFx = (s) => (s || '').replace(fxRe(), '$2');
+
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 function inline(text, highlight) {
   let s = esc(text);
+  s = s.replace(fxRe(), (_, opts, t) => `<span class="${opts.split(' ').map((o) => 'fx-' + o).join(' ')}">${t}</span>`);
   s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
   s = s.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
   s = s.replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>');
