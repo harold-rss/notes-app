@@ -244,7 +244,9 @@ function filtered() {
     out.push(n);
   }
   const key = state.sort;
-  out.sort((a, b) => (b[key] || '').localeCompare(a[key] || ''));
+  // While searching, notes whose heading (title or first line) has every word come first.
+  const head = (n) => { const t = fold(displayTitle(n)); return terms.length && terms.every((w) => t.includes(w)) ? 0 : 1; };
+  out.sort((a, b) => (terms.length ? head(a) - head(b) : 0) || (b[key] || '').localeCompare(a[key] || ''));
   return { list: out, terms };
 }
 
@@ -381,7 +383,7 @@ function cardHtml(n, terms) {
   if (n.folder && state.filter !== n.folder) meta.push(`<span class="fname">${branchMark(n.folder)}${esc(n.folder)}</span>`);
   if (!snip && preview && (n.title || '').trim()) meta.push(`<span>${esc(preview)}</span>`);
   return `<div class="card-wrap" data-id="${esc(n.id)}">
-    <div class="swipe-bg"><span class="l">${n.favourite ? 'Unfavourite' : 'Favourite'}</span><span class="r">Delete</span></div>
+    <div class="swipe-bg"><span class="l">${n.locked ? 'Remove lock' : 'Lock'}</span><span class="r">Delete</span></div>
     <div class="card" style="--fc:${color}">
       <div class="txt">
         <div class="t ${title ? '' : 'untitled'}">${title ? hl(title) : 'Empty note'}${n.conflict ? '<span class="tag">check</span>' : ''}</div>
@@ -400,14 +402,14 @@ function lockedCardHtml(n) {
   const meta = [`<span>${date}</span>`];
   if (n.folder && state.filter !== n.folder) meta.push(`<span class="fname">${branchMark(n.folder)}${esc(n.folder)}</span>`);
   return `<div class="card-wrap locked" data-id="${esc(n.id)}">
-    <div class="swipe-bg"><span class="l"></span><span class="r"></span></div>
+    <div class="swipe-bg"><span class="l">Remove lock</span><span class="r"></span></div>
     <div class="card" style="--fc:${folderColor(n.folder)}">
       <div class="txt"><div class="t untitled">${LOCK_ICON} Locked note</div><div class="m">${meta.join(' · ')}</div></div>
     </div>
   </div>`;
 }
 
-// Card taps, swipes (left: delete, right: favourite) and long press (a menu of actions).
+// Card taps, swipes (left: delete, right: lock or remove the lock) and long press (a menu of actions).
 function setupListGestures() {
   const list = $('#note-list');
   let drag = null;
@@ -462,15 +464,19 @@ function setupListGestures() {
     wrap.dataset.swiped = '1';
     setTimeout(() => delete wrap.dataset.swiped, 50);
     const n = state.notes.get(wrap.dataset.id);
-    if (n && isHidden(n)) { card.style.transform = ''; snack('Unlock first'); return; }
+    if (n && isHidden(n) && dx < -100) { card.style.transform = ''; snack('Unlock first'); return; }
     if (dx < -100 && n) {
       card.style.transform = 'translateX(-110%)';
       setTimeout(() => deleteNote(n), 180);
     } else if (dx > 100 && n) {
+      // Drag from the left: lock the note, or (after the pattern) remove its lock.
       card.style.transform = '';
-      n.favourite = !n.favourite;
-      saveNote(n, { touch: false }).then(renderList);
-      snack(n.favourite ? 'Added to favourites' : 'Removed from favourites');
+      (async () => {
+        if (n.locked && !(await unlockNotes())) return;
+        await toggleNoteLock(n);
+        if (!n.locked) relockNow(); // the pattern opened only this one change
+        renderList();
+      })();
     } else {
       card.style.transform = '';
     }
@@ -694,6 +700,7 @@ async function leaveNote() {
   await flushSave();
   const n = state.current;
   state.current = null;
+  if (n?.locked && lock.unlocked) { lock.relock(); updateLockBtn(); } // a locked note asks for the pattern every time it is opened
   state.editing = false;
   document.activeElement?.blur();
   if (n && isEmpty(n) && !n.path) {
@@ -1316,7 +1323,7 @@ function relockNow() {
 
 function renderLockSettings(hasPin, hasBio, bioOk) {
   $('#lock-info').textContent = hasPin
-    ? `Pattern is set on this device${hasBio ? ', fingerprint / face unlock on' : ''}. Locked notes lock again when the app is away for a minute.`
+    ? `Pattern is set on this device${hasBio ? ', fingerprint / face unlock on' : ''}. Locked notes ask for the pattern every time you open one.`
     : 'No pattern yet. Lock a note (⋮ menu in a note) and you will be asked to draw one.';
   $('#pin-change').textContent = hasPin ? 'Change pattern' : 'Set pattern';
   $('#bio-toggle').classList.toggle('hidden', !hasPin || !bioOk);
@@ -1347,8 +1354,9 @@ function setupLock() {
     await choosePattern();
     renderSettings();
   });
-  // Away from the app for more than a minute: lock again.
+  // Leaving the app locks again at once (owner, 2026-12-14: unlock every time).
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && !(screen() === 'note' && state.current?.locked)) relockNow();
     if (document.visibilityState === 'hidden') lock.hiddenAt = Date.now();
     else if (lock.hiddenAt && Date.now() - lock.hiddenAt > 60e3) relockNow();
   });
@@ -1468,7 +1476,8 @@ function setupList() {
     const now = nowIso();
     const isFolder = !['all', 'fav', 'unfiled'].includes(state.filter);
     // In a branch with no folder picked, a new note goes to that branch's first folder.
-    const folder = isFolder ? state.filter : branchFolders(state.branch)[0]?.name || '';
+    // With no branch picked it has no folder (not the first unsorted one, Gesluit).
+    const folder = isFolder ? state.filter : (state.branch && branchFolders(state.branch)[0]?.name) || '';
     const n = { id: newId(), title: '', body: '', folder, created: now, updated: now,
       favourite: state.filter === 'fav', source: 'app', date_approx: false, path: null, sha: null, dirty: true, deleted: false, rev: 1 };
     state.notes.set(n.id, n);

@@ -19,7 +19,12 @@ Live at https://harold-rss.github.io/notes-app/ (GitHub Pages, from `main`).
   `BRANCHES` list in js/app.js. Folders join one through `branch` in folders.json. PC: branch bar
   plus one full-width block of pills (All notes, Favourites, folders, Unfiled, + New, sort). Phone (<=700px): five icons and the dropdown.
 - Lock: `locked: true` in a note hides it (list, search, opening) until the drawn pattern (8 dots) or fingerprint is
-  given; relocks after a minute away or via the header padlock. Privacy lock only, not encryption.
+  given. Asks every time (owner, 2026-12-14): closing a locked note locks again, so does leaving the app (a locked note
+  that is open survives a minute away), or the header padlock. Privacy lock only, not encryption.
+- List swipes (owner, 2026-12-14): drag from the left locks a note or (after the pattern) removes its lock; drag from
+  the right deletes. Favourite lives in the long-press menu and the note's star.
+- Search puts notes whose heading (title or first line) holds every word before notes that match only in the text.
+- A new note made under All notes (no branch picked) has no folder.
 - Text format (owner, 2026-12-10): the Aa toolbar button opens size (small, normal, big, huge) and colour
   choices. Stored as `{big red: words}` (one line, known words only; see `fxRe` in js/md.js). No selection =
   the whole line; cursor inside formatted text = change or clear that part. Visible as-is while editing.
