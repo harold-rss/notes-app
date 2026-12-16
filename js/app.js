@@ -315,19 +315,20 @@ function openFolderSelect() {
 function renderList() {
   updateLockBtn();
   renderChips();
-  const { list, terms } = filtered();
+  const { list: all, terms } = filtered();
+  const list = state.query ? all : all.filter((n) => !n.pinned); // pinned notes sit in the tiles instead
   state.list = list;
   state.terms = terms;
   state.shown = 0;
   const heading = state.filter === 'all' ? (branchOf(state.branch)?.label || 'Notes') : state.filter === 'fav' ? 'Favourites' : state.filter === 'unfiled' ? 'Unfiled' : state.filter;
   $('#list-heading').textContent = heading;
-  $('#list-count').textContent = `${list.length} note${list.length === 1 ? '' : 's'}`;
+  $('#list-count').textContent = `${all.length} note${all.length === 1 ? '' : 's'}`;
   $('#result-info').textContent = state.query ? `Found ${list.length}` : '';
   $('#sort-btn').textContent = `Sort: ${state.sort === 'updated' ? 'edited' : 'created'}`;
   $('#note-list').innerHTML = '';
   const empty = $('#empty-state');
-  empty.classList.toggle('hidden', list.length > 0);
-  if (!list.length) {
+  empty.classList.toggle('hidden', all.length > 0);
+  if (!all.length) {
     empty.innerHTML = state.query ? `<b>No matches</b>Nothing contains “${esc(state.query)}”.`
       : state.notes.size ? '<b>Nothing here yet</b>Tap + to write one.' : '<b>No notes yet</b>Connect your repo in settings, or tap + to start.';
   }
@@ -335,14 +336,14 @@ function renderList() {
   renderMore();
 }
 
-// Pinned notes (owner, 2026-12-16): square tiles at the top right of the list, in every view
-// (not while searching). Tap opens, long press gives the note's menu (where Unpin lives).
+// Pinned notes (owner, 2026-12-16): square tiles stacked down the right of the list, in every view
+// but search; they leave the list itself, and the first notes run beside them. Tap opens,
+// long press gives the note's menu (where Unpin lives).
 function renderPins() {
-  const box = $('#pins');
   const pins = state.query ? [] : [...state.notes.values()].filter((n) => n.pinned && !n.deleted)
     .sort((a, b) => (a.updated < b.updated ? 1 : -1));
-  box.classList.toggle('hidden', !pins.length);
-  box.innerHTML = pins.map((n) => {
+  if (!pins.length) return;
+  const html = pins.map((n) => {
     const color = folderColor(n.folder);
     if (isHidden(n)) return `<button class="pin locked" data-id="${esc(n.id)}" style="--fc:${color}" aria-label="Locked note">${LOCK_ICON}</button>`;
     const img = firstImage(n.body);
@@ -350,13 +351,15 @@ function renderPins() {
     return `<button class="pin" data-id="${esc(n.id)}" style="--fc:${color}" aria-label="${esc(title)}">`
       + (img ? `<img data-asset="${esc(img)}" alt="">` : '') + `<span>${esc(title)}</span></button>`;
   }).join('');
-  box.querySelectorAll('img[data-asset]').forEach((img) => assetUrl(img.dataset.asset)
+  const box = $('#note-list');
+  box.insertAdjacentHTML('afterbegin', `<div id="pins" class="pins" aria-label="Pinned notes">${html}</div>`);
+  box.querySelectorAll('#pins img[data-asset]').forEach((img) => assetUrl(img.dataset.asset)
     .then((url) => { if (url) { img.src = url; img.parentElement.classList.add('pic'); } else img.remove(); })
     .catch(() => img.remove()));
 }
 
 function setupPins() {
-  const box = $('#pins');
+  const box = $('#note-list');
   let timer = null, held = false;
   const menu = (pin) => { const n = state.notes.get(pin.dataset.id); if (n) noteMenu(n); };
   box.addEventListener('pointerdown', (e) => {
