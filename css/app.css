@@ -362,3 +362,17 @@ svg.pat.good .pat-core { fill: color-mix(in srgb, var(--accent) 35%, var(--surfa
 .edit-toolbar .format-pop button.active { background: var(--surface-2); box-shadow: inset 0 0 0 2px var(--accent); }
 .format-pop .sw { display: block; width: 22px; height: 22px; border-radius: 50%; background: currentColor; }
 .format-pop .sw.plain { background: var(--text); }
+
+/* Pinned notes (owner, 2026-12-16): square tiles at the top right of the list. */
+.pins { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 4px 16px 10px; }
+.pin { position: relative; width: 74px; height: 74px; flex: none; overflow: hidden; border-radius: 12px; padding: 7px;
+  display: flex; align-items: flex-end; text-align: left; background: var(--surface-2);
+  border: 1px solid var(--border); box-shadow: inset 0 3px 0 var(--fc, var(--accent));
+  -webkit-touch-callout: none; user-select: none; }
+.pin span { font-size: 11.5px; line-height: 1.25; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+.pin img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pin.pic span { position: relative; background: rgba(14, 28, 30, .78); border-radius: 6px; padding: 1px 4px; -webkit-line-clamp: 1; }
+.pin.locked { align-items: center; justify-content: center; }
+.pin.locked svg { width: 22px; height: 22px; fill: none; stroke: var(--muted); stroke-width: 1.8; }
+.pin:active { transform: scale(.96); }

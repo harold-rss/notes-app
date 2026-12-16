@@ -23,6 +23,8 @@ Live at https://harold-rss.github.io/notes-app/ (GitHub Pages, from `main`).
   that is open survives a minute away), or the header padlock. Privacy lock only, not encryption.
 - List swipes (owner, 2026-12-14): drag from the left locks a note or (after the pattern) removes its lock; drag from
   the right deletes. Favourite lives in the long-press menu and the note's star.
+- Pins (owner, 2026-12-16): `pinned: true` in a note puts it as a square tile at the top right of the list, in every
+  view but search (picture if it has one, else its title; a locked one shows a padlock). Long-press menu: Pin to top / Unpin.
 - Search puts notes whose heading (title or first line) holds every word before notes that match only in the text.
 - A new note made under All notes (no branch picked) has no folder.
 - Text format (owner, 2026-12-10): the Aa toolbar button opens size (small, normal, big, huge) and colour

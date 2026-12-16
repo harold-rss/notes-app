@@ -331,7 +331,61 @@ function renderList() {
     empty.innerHTML = state.query ? `<b>No matches</b>Nothing contains “${esc(state.query)}”.`
       : state.notes.size ? '<b>Nothing here yet</b>Tap + to write one.' : '<b>No notes yet</b>Connect your repo in settings, or tap + to start.';
   }
+  renderPins();
   renderMore();
+}
+
+// Pinned notes (owner, 2026-12-16): square tiles at the top right of the list, in every view
+// (not while searching). Tap opens, long press gives the note's menu (where Unpin lives).
+function renderPins() {
+  const box = $('#pins');
+  const pins = state.query ? [] : [...state.notes.values()].filter((n) => n.pinned && !n.deleted)
+    .sort((a, b) => (a.updated < b.updated ? 1 : -1));
+  box.classList.toggle('hidden', !pins.length);
+  box.innerHTML = pins.map((n) => {
+    const color = folderColor(n.folder);
+    if (isHidden(n)) return `<button class="pin locked" data-id="${esc(n.id)}" style="--fc:${color}" aria-label="Locked note">${LOCK_ICON}</button>`;
+    const img = firstImage(n.body);
+    const title = displayTitle(n) || 'Empty note';
+    return `<button class="pin" data-id="${esc(n.id)}" style="--fc:${color}" aria-label="${esc(title)}">`
+      + (img ? `<img data-asset="${esc(img)}" alt="">` : '') + `<span>${esc(title)}</span></button>`;
+  }).join('');
+  box.querySelectorAll('img[data-asset]').forEach((img) => assetUrl(img.dataset.asset)
+    .then((url) => { if (url) { img.src = url; img.parentElement.classList.add('pic'); } else img.remove(); })
+    .catch(() => img.remove()));
+}
+
+function setupPins() {
+  const box = $('#pins');
+  let timer = null, held = false;
+  const menu = (pin) => { const n = state.notes.get(pin.dataset.id); if (n) noteMenu(n); };
+  box.addEventListener('pointerdown', (e) => {
+    const pin = e.target.closest('.pin');
+    if (!pin) return;
+    held = false;
+    clearTimeout(timer);
+    timer = setTimeout(() => { held = true; navigator.vibrate?.(15); menu(pin); }, 500);
+  });
+  const stop = () => clearTimeout(timer);
+  box.addEventListener('pointerup', stop);
+  box.addEventListener('pointercancel', stop);
+  box.addEventListener('pointerleave', stop);
+  box.addEventListener('contextmenu', (e) => {
+    const pin = e.target.closest('.pin');
+    if (!pin) return;
+    e.preventDefault();
+    stop();
+    held = true;
+    menu(pin);
+  });
+  box.addEventListener('click', (e) => {
+    const pin = e.target.closest('.pin');
+    if (!pin || held) { held = false; return; }
+    const n = state.notes.get(pin.dataset.id);
+    if (!n) return;
+    if (isHidden(n)) unlockNotes().then((ok) => { if (ok) { renderList(); go('note', { id: n.id }); } });
+    else go('note', { id: n.id });
+  });
 }
 
 function renderMore() {
@@ -502,6 +556,7 @@ async function noteMenu(n) {
     <h4 class="menu-title">${esc(displayTitle(n))}</h4>
     <button class="sheet-item" data-act="open">${icon('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>')}Open</button>
     <button class="sheet-item" data-act="move"><span class="dot" style="background:${n.folder ? folderColor(n.folder) : 'var(--faint)'}"></span>Move to folder<span class="sheet-hint">${esc(n.folder || 'No folder')}</span></button>
+    <button class="sheet-item" data-act="pin">${icon('<path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/>')}${n.pinned ? 'Unpin' : 'Pin to top'}</button>
     <button class="sheet-item" data-act="fav">${icon('<path d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/>')}${n.favourite ? 'Remove from favourites' : 'Add to favourites'}</button>
     <button class="sheet-item" data-act="share">${icon('<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/>')}Share</button>
     <button class="sheet-item" data-act="copy">${icon('<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>')}Copy text</button>
@@ -510,6 +565,12 @@ async function noteMenu(n) {
     const text = `${n.title ? n.title + '\n\n' : ''}${plainText(n.body) && n.body}`;
     if (act === 'open') afterClose = () => go('note', { id: n.id });
     if (act === 'move') afterClose = () => pickFolder(n, renderList);
+    if (act === 'pin') {
+      n.pinned = !n.pinned;
+      await saveNote(n, { touch: false });
+      renderList();
+      snack(n.pinned ? 'Pinned' : 'Unpinned');
+    }
     if (act === 'fav') {
       n.favourite = !n.favourite;
       await saveNote(n, { touch: false });
@@ -1420,6 +1481,7 @@ function setupSettings() {
 
 function setupList() {
   setupListGestures();
+  setupPins();
   const search = $('#search');
   let t;
   search.addEventListener('input', () => {

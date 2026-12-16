@@ -2,7 +2,7 @@ import { stripFx } from './md.js';
 // Note file format (must match the notes repo CLAUDE.md):
 // simple "key: value" frontmatter between --- lines, then the markdown body.
 
-const KEYS = ['id', 'title', 'folder', 'created', 'updated', 'favourite', 'source', 'date_approx', 'locked'];
+const KEYS = ['id', 'title', 'folder', 'created', 'updated', 'favourite', 'source', 'date_approx', 'locked', 'pinned'];
 
 export function parseNote(text, path) {
   const note = { path, title: '', folder: '', favourite: false, source: 'app', date_approx: false, body: text, extra: {} };
@@ -21,6 +21,7 @@ export function parseNote(text, path) {
   note.favourite = note.favourite === true || note.favourite === 'true';
   note.date_approx = note.date_approx === true || note.date_approx === 'true';
   note.locked = note.locked === true || note.locked === 'true';
+  note.pinned = note.pinned === true || note.pinned === 'true';
   note.body = note.body.replace(/\s+$/, '');
   if (!note.id) note.id = 'path:' + path; // file written by hand without an id
   if (!note.created) note.created = nowIso();
@@ -41,6 +42,7 @@ export function serializeNote(note) {
   ];
   if (note.date_approx) lines.push('date_approx: true');
   if (note.locked) lines.push('locked: true');
+  if (note.pinned) lines.push('pinned: true');
   // Keep any extra keys Claude or a script may have added.
   for (const [k, v] of Object.entries(note.extra || {})) if (!KEYS.includes(k)) lines.push(`${k}: ${oneLine(v)}`);
   return `---\n${lines.join('\n')}\n---\n${(note.body || '').replace(/\s+$/, '')}\n`;
