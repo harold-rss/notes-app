@@ -9,6 +9,8 @@ Live at https://harold-rss.github.io/notes-app/ (GitHub Pages, from `main`).
 - Harold is learning: explain changes in plain language. Times are UTC+2.
 - Personal repo: Claude may merge its own branches into `main`.
 - **Bump `VERSION` in `sw.js` on every change** to app files, or phones keep the old version.
+  The service worker fetches app files with `cache: 'no-cache'` so a phone never mixes a new page with old scripts
+  (a half-update broke the list once, 2026-12-16).
 - **Name every push** in `js/version.js`: `RELEASE = {name, at}`: a short, quirky name that says
   what the push did ("Name Tag") and its date and time (UTC+2). Settings shows it at the top so the
   owner sees at a glance which version the phone runs (owner, 2026-12-07).

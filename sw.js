@@ -1,6 +1,6 @@
 // Service worker: keeps a copy of the app's own files so it opens offline.
 // Bump VERSION whenever app files change so phones pick up the update.
-const VERSION = 'notes-v22';
+const VERSION = 'notes-v23';
 const FILES = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/db.js', 'js/note.js', 'js/github.js', 'js/sync.js', 'js/md.js', 'js/doodle.js', 'js/lock.js', 'js/media.js', 'js/version.js', 'js/swipe.js',
@@ -18,12 +18,14 @@ self.addEventListener('activate', (e) => {
 });
 
 // App files: network first (so updates arrive), fall back to the cache offline.
+// 'no-cache' asks GitHub Pages every time, so a phone never mixes a new page with old scripts
+// from the browser's own cache (that broke the list on 2026-12-16, as it once broke Lightfoot's menu).
 // GitHub API calls are never cached.
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' })
       .then((res) => {
         const copy = res.clone();
         caches.open(VERSION).then((c) => c.put(e.request, copy));
