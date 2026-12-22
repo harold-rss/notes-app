@@ -16,6 +16,11 @@ Live at https://harold-rss.github.io/notes-app/ (GitHub Pages, from `main`).
   owner sees at a glance which version the phone runs (owner, 2026-12-07).
 - The Update row at the top of Settings syncs the notes, then checks `js/version.js` online and
   reloads into a newer app. No sync button in the list header (auto sync still runs).
+- One neutral, darkish-teal theme; no light or dark modes (owner).
+- A note always shows its original creation date, also after edits (owner).
+- The doodle tool stays simple: it is for sketching concepts, not handwriting text (owner).
+- Voice notes: transcription runs locally (Whisper on the owner's PC). Always tell it the language (Afrikaans or English);
+  never auto-detect, which failed on his recordings (owner, 2026-12-03).
 - The note file format is shared with `harold-rss/notes`. Change both together.
 - Branches: the five Lifebranch branches (AI, Theology, Aviation, Writing, Stewardship) are the
   `BRANCHES` list in js/app.js. Folders join one through `branch` in folders.json. PC: branch bar
